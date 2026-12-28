@@ -1,0 +1,1865 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第 11 课 · 模型表示：一只兔子，四种存法</title>
+<link rel="stylesheet" href="../assets/teach.css">
+<style>
+/* 第 11 课专用（沿用第 9、10 课的可读性排版） */
+.demo.stack { display: block; }
+.demo.stack .controls { margin-top: 14px; }
+.demo .controls input[type="range"] { display: block; margin: 4px 0 0; max-width: 100%; }
+.demo .controls select { display: block; margin-top: 5px; width: 100%; font: inherit; font-size: 14px; padding: 5px 7px; border-radius: 6px; border: 1px solid var(--rule); background: #fffdf8; color: var(--ink); }
+.demo .controls .val { color: var(--accent); font-family: var(--mono); }
+.demo .controls .hint { display: block; font-size: 12px; color: var(--ink-3); margin-top: 3px; }
+.demo canvas { touch-action: pan-y; }
+.mathblock { background: var(--paper-2); border-radius: 8px; padding: 12px 16px 14px; margin: 18px 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.mathblock.keybox { background: #eef3f8; border-left: 4px solid var(--blue); border-radius: 0 8px 8px 0; padding-left: 16px; }
+.mathlabel { display: block; font-family: var(--sans); font-size: 12px; letter-spacing: .04em; color: var(--ink-3); margin-bottom: 4px; text-align: center; }
+.mathblock math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math, serif; font-size: 1.08em; color: var(--ink); }
+.mathblock math[display="block"] { margin: 4px auto; }
+.mathblock mtext { font-family: var(--sans); font-size: .78em; color: var(--ink-2); }
+var { font-style: italic; font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; }
+.plain { background: #fffaf0; border: 1px solid #e8dcc4; border-radius: 8px; padding: 12px 15px; margin: 16px 0; }
+.plain .tag { display: inline-block; font-family: var(--sans); font-size: 12px; letter-spacing: .06em; color: #8a5a1f; background: #f3e6cc; border-radius: 4px; padding: 3px 7px; margin-bottom: 7px; }
+.plain p:last-child { margin-bottom: 0; }
+.tiny { font-family: var(--sans); font-size: 13px; color: var(--ink-3); }
+.jargon { display: grid; gap: 8px; margin-top: 8px; }
+.jitem { background: #fffdf8; border: 1px solid var(--rule); border-radius: 7px; padding: 8px 11px; font-size: 14.5px; line-height: 1.55; }
+.jitem b { margin-right: 6px; }
+.jitem .jen { font-style: italic; color: var(--ink-3); font-size: 12.5px; margin-left: 4px; }
+.flow { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 14px 0; font-family: var(--sans); font-size: 14px; }
+.flow span { background: #fffdf8; border: 1px solid var(--rule); border-radius: 6px; padding: 5px 9px; }
+.flow b { color: var(--accent); }
+.step { border-left: 4px solid var(--orange); background: #fbf1e2; border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 14px 0; font-family: var(--sans); font-size: 15px; }
+.step b { color: #8a4512; }
+details.deep { background: #f7f3ea; border: 1px solid var(--rule); border-radius: 8px; padding: 10px 14px; margin: 16px 0; }
+details.deep summary { cursor: pointer; font-family: var(--sans); font-weight: 600; font-size: 14px; color: var(--ink-2); }
+details.deep[open] summary { margin-bottom: 8px; }
+details.deep p:last-child { margin-bottom: 0; }
+.three { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 18px 0; }
+.three .card { background: #fffdf8; border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px; font-size: 15.5px; }
+.three .card b { display: block; margin-bottom: 4px; color: var(--accent-2); font-family: var(--sans); font-size: 14px; }
+table.obj td code, table.obj th code { white-space: nowrap; }
+pre code { white-space: pre; }
+/* 第 11 课：手机上的长公式和长代码 —— 公式内层允许折行，不让页面横向滚动 */
+@media (max-width: 640px) {
+  .mathblock { overflow-x: visible; }
+  .mathblock math { font-size: .9em; max-width: 100%; overflow-wrap: anywhere; }
+  /* 浏览器原生 MathML 在窄屏上会在运算符处折行；overflow-wrap:anywhere 让超长的分式项也能断开 */
+  .mathblock math * { max-width: 100%; }
+  /* 注意：不能把 mfrac 改成 inline-flex —— 会把分子分母压成下标大小（见学习记录）。窄屏只允许在运算符处折行 */
+  .mathblock math mtable { display: inline-table; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; padding: 16px 14px; font-size: 13px; }
+  pre code { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+  table.vocab td:first-child { white-space: normal; overflow-wrap: anywhere; }
+}
+.live-tree { margin-top: 10px; }
+.live-tree svg { display: block; width: 100%; max-width: 360px; margin-top: 4px; }
+.live-tree text { font-family: var(--sans); font-size: 14px; font-weight: 600; text-anchor: middle; fill: #55504a; }
+.live-tree .ct-node rect { fill: #f4f0e8; stroke: #c9c1b4; stroke-width: 1.4; transition: fill .15s, stroke .15s; }
+.live-tree .ct-node.leaf rect { fill: #fff3df; stroke: #d8b17a; }
+.live-tree .ct-node.on rect { fill: #dff0e3; stroke: #2f6b46; }
+.live-tree .ct-node.off rect { fill: #f1eee9; stroke: #b8b0a3; }
+.live-tree .ct-node.on text { fill: #1f4a31; }
+.live-tree .ct-node.off text { fill: #8a837a; }
+.live-tree .ct-result { text-anchor: middle; font-size: 13px; font-weight: 600; }
+.live-tree .ct-result.on { fill: #1f4a31; }
+.live-tree .ct-result.off { fill: #8a2424; }
+.live-tree .ct-legend { text-anchor: start; font-size: 11px; font-weight: 400; fill: #8a837a; }
+.csg-fig { margin: 26px 0 8px; }
+.csg-fig svg text { font-family: var(--sans); }
+.csg-fig figcaption { font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
+.tight li { margin-bottom: 6px; }
+.example { background: #fffdf8; border: 1px solid var(--rule); border-radius: 8px; padding: 12px 15px 12px; margin: 16px 0; }
+.example .eq { margin: 0 0 8px; font-weight: 600; }
+.example .eq .qid { font-family: var(--sans); font-size: 12px; color: var(--accent); margin-right: 8px; letter-spacing: .03em; }
+.example details.deep { margin: 0; padding: 0; background: transparent; border: 0; }
+.example details.deep[open] { padding: 8px 0 0; border-top: 1px dashed var(--rule); margin-top: 8px; }
+.example details.deep[open] summary { margin-bottom: 8px; }
+@media (max-width: 640px) {
+  .mathblock { padding: 10px 8px 12px; }
+  .mathblock math { font-size: .92em; }
+  .mathlabel { text-align: left; }
+  table { font-size: 14px; }
+  table th, table td { overflow-wrap: anywhere; word-break: break-word; }
+  p code, li code, td code { overflow-wrap: anywhere; }
+  table.obj td code, table.obj th code { white-space: normal; }
+}
+</style>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">课程主页</a>
+  <a href="0010-raytracing.html">上一课</a>
+  <a href="../reference/glossary.html">术语表</a>
+</nav>
+
+<p class="eyebrow">第 11 课 · 补：几何从哪来 · Model Representation</p>
+<h1>模型表示：一只兔子，四种存法</h1>
+<p class="subtitle">前十课里，三角形自己就出现在屏幕上了。可它最初是从哪来的？<strong>这一课回到管线最前面：看同一个物体在电脑里能被写成哪几种样子，以及拿到一个 OBJ 文件后，怎么把它变成第 6～9 课要的三角形、法向和纹理坐标。</strong></p>
+
+<div class="callout motivation">
+  <span class="tag">先看一个展厅里的场景</span>
+  <p>你要在《迷你三维展厅》里放一只兔子。这只兔子可能是从网上下来的 <code>bunny.obj</code>，也可能是设计师在软件里拉出来的，或者工厂要照着它开模具，又或者是你拿扫描仪从现实里扫进来的。</p>
+  <p>四种来源都叫「兔子」，存进硬盘的东西却完全不一样：</p>
+  <ul class="tight">
+    <li><strong>游戏引擎</strong>要的是 14 万个三角形，显卡一帧一帧把它们画出来。</li>
+    <li><strong>设计师</strong>说的是一句「这个孔再大 2 mm」。存下来的是一棵表达式树，改一个数字，整只兔子立刻变样。</li>
+    <li><strong>工厂</strong>要的是每一张曲面的精确方程、每一条边的邻接关系。机床要贴着这些面走刀，差 0.05 mm 零件就废了。</li>
+    <li><strong>扫描仪</strong>吐出来的是 300 万个点 (x, y, z)，连面都还没有。</li>
+  </ul>
+  <p>同一个东西为什么要写四遍？因为<strong>不同的人要拿它做不同的事</strong>。这一课就回答：每种存法是什么、能干什么、不能干什么，以及它们怎么接回你已经学过的渲染管线。</p>
+</div>
+
+<div class="callout key">
+  <span class="tag">这一课的路线：先认存法，再学「拿到 OBJ 之后」</span>
+  <div class="flow">
+    <span>11.1 四种存法</span><b>→</b><span>11.2–11.4 三角网格与 OBJ / PLY</span><b>→</b><span>11.5 CSG</span><b>→</b><span>11.6 B-Rep 与半边</span><b>→</b><span>11.7 点云 / 体素 / SDF</span><b>→</b><span>11.8–11.9 读进来、算法向、插到像素上</span>
+  </div>
+  <p>前半段（11.1–11.7）像逛展厅：每种表示各看一遍，知道它「存什么、适合谁」。后半段（11.8–11.9）是动手活，也是考试和 PBL 最常考的部分：拿到一个 OBJ，怎么把它变成渲染器里每个像素的颜色。最后 11.10 把笔记的 10 道原题逐题讲一遍。</p>
+</div>
+
+<div class="callout">
+  <span class="tag">遇到不认识的词，先在这里查（都是一句话）</span>
+  <div class="jargon">
+    <div class="jitem"><b>模型 model</b><span class="jen">model</span>：用电脑能存的数据描述一个物体的形状。存法不同，能做的事就不同。</div>
+    <div class="jitem"><b>三角网格 triangle mesh</b><span class="jen">triangle mesh</span>：用许多三角形拼出物体表面。显卡原生就吃这个，所以游戏和 PBL 都用它。</div>
+    <div class="jitem"><b>顶点 / 边 / 面 vertex / edge / face</b>：网格的三个零件。顶点是点，边连两个点，面由几条边围成。三角网格的面一定是三角形。</div>
+    <div class="jitem"><b>索引 index</b>：坐标只存一份，三角形里只写「用第几个顶点」。像通讯录存一次，名单里只写编号。</div>
+    <div class="jitem"><b>面法向 / 顶点法向 face / vertex normal</b>：面法向说「这一整张三角面朝哪」；顶点法向说「这个角朝哪」，是相邻几张面的平均，用来把表面画得圆滑。</div>
+    <div class="jitem"><b>水密 watertight</b>：网格完全封闭，没有破洞，每条边都恰好被两个三角形以相反方向共用。像不漏水的瓶子，3D 打印前要检查它。</div>
+    <div class="jitem"><b>OBJ / PLY</b>：两种用文本或二进制存网格的文件格式。OBJ 把位置、纹理、法向分成三张表；PLY 把属性直接挂在每个顶点上。</div>
+    <div class="jitem"><b>CSG 构造实体几何</b><span class="jen">constructive solid geometry</span>：不存顶点，只存一张「配方」：哪些基本体，用什么并、交、差拼起来。像用积木说明书描述模型。</div>
+    <div class="jitem"><b>B-Rep 边界表示</b><span class="jen">boundary representation</span>：用精确的面（平面、圆柱面……）围出实体，并把面、边、顶点谁挨着谁记下来。工厂的 CAD 用它。</div>
+    <div class="jitem"><b>半边 half-edge</b>：B-Rep 里查邻居的经典数据结构。每条边劈成方向相反的两条半边，各属于一个面，一条指针就跳到对面。</div>
+    <div class="jitem"><b>点云 point cloud</b><span class="jen">point cloud</span>：只有一堆 (x, y, z)，没有面也没有边。扫描仪的原样输出。</div>
+    <div class="jitem"><b>体素 voxel</b>：三维的小格子，像三维版的像素。每个格子记「有没有东西」或密度、颜色。CT 本来就是一层层切片。</div>
+    <div class="jitem"><b>SDF 有符号距离场</b><span class="jen">signed distance function</span>：一个函数，告诉你任意一点离表面多远：外面为正，里面为负。几个形状还能用 min、max 直接拼。</div>
+    <div class="jitem"><b>LOD 细节层次</b><span class="jen">level of detail</span>：近处用精细模型，远处换成简化模型，省算力。像看远处的兔子只需要一个轮廓。</div>
+  </div>
+</div>
+
+<h2>11.1 先想清楚：为什么一种存法不够用</h2>
+
+<p><strong>一句话：表示 = 数据 + 允许的操作。你选了哪种存法，就等于接受了「哪些事容易做，哪些事很难做」。</strong></p>
+
+<h3>11.1.1 三种问题，三种存法的回答完全不同</h3>
+
+<p>光背「网格、CSG、B-Rep、点云」四个名字没用。看三个具体的问题，差别立刻就出来了：</p>
+
+<table>
+  <thead><tr><th>要做的动作</th><th>三角网格</th><th>CSG</th><th>B-Rep</th><th>点云</th></tr></thead>
+  <tbody>
+    <tr><td>「把这个孔挖深 2 mm」</td><td>要把孔周围几千个三角形全部重摆</td><td>改一个数字（圆柱高度 −2），整件立刻变样</td><td>要重算交线、重新缝面</td><td>连「孔」这个概念都没有</td></tr>
+    <tr><td>「这条边旁边是哪个面？」</td><td>要扫一遍所有三角形找谁用过这条边，O(F)</td><td>没有边这个概念</td><td>一条指针跳过去，O(1)</td><td>没有边</td></tr>
+    <tr><td>「这个点在零件内部吗？」</td><td>得先做封闭性检查，再算交点个数</td><td>代进体素方程、沿树算一次就行</td><td>代进各面的方程判断</td><td>没有内外概念</td></tr>
+  </tbody>
+</table>
+
+<p>这里的 <strong>O(F)</strong> 读作「和面数 F 成正比」：F 越大越慢。B-Rep 的 <strong>O(1)</strong> 读作「不管模型多大，一次指针跳转就够」。</p>
+
+<h3>11.1.2 五种表示放在一起看</h3>
+
+<table>
+  <thead><tr><th>表示</th><th>存的是什么</th><th>天然能做</th><th>天然做不了</th><th>典型用途</th></tr></thead>
+  <tbody>
+    <tr><td><strong>三角网格</strong></td><td>顶点坐标 + 三角形索引</td><td>变换、光栅化、逐像素插值</td><td>精确表示曲面、快速查邻接</td><td>游戏、动画、VR（实时渲染）</td></tr>
+    <tr><td><strong>CSG</strong></td><td>基本体素 + 布尔表达式树</td><td>改参数、布尔组合、判内外</td><td>直接画光滑表面（要先转成网格）</td><td>参数化设计</td></tr>
+    <tr><td><strong>B-Rep</strong></td><td>精确的面 / 边 / 顶点 + 邻接指针</td><td>查邻居、倒角、出工程图、走刀路</td><td>快速光栅化（要先三角化）</td><td>CAD、CAM、CAE（制造）</td></tr>
+    <tr><td><strong>点云</strong></td><td>一堆 (x, y, z)，可带颜色</td><td>显示、配准、测量</td><td>直接光照（没有法向）、判内外</td><td>三维扫描、摄影测量</td></tr>
+    <tr><td><strong>体素</strong></td><td>三维数组，每格记有无 / 密度 / 颜色</td><td>三维卷积、布尔、算体积</td><td>精确的表面位置（只有格子大小）</td><td>医学影像、体积渲染、风格化游戏</td></tr>
+    <tr><td><strong>SDF（隐式）</strong></td><td>一个函数 f(p) = 到表面的有符号距离</td><td>光线步进、平滑并集（水滴融合）</td><td>直接给显卡画（要转网格或特殊渲染）</td><td>距离场、光线步进、柔和的形状融合</td></tr>
+  </tbody>
+</table>
+
+<p>用途怎么选，一句话记住：<strong>画用网格，想用 CSG，造用 B-Rep，测用点云，切片用体素。</strong></p>
+
+<p>「画」和「造」的分界线值得多说一句。画只要<strong>看得像</strong>：屏幕上偏差小于一个像素，没人看得出来。造要<strong>做得对</strong>：刀路差 0.05 mm，零件就废了。所以游戏用网格，机床用 B-Rep。</p>
+
+<h3>11.1.3 贯穿全章的例子：边长 2 的立方体</h3>
+
+<p>后面每一节都拿同一个立方体数数：边长 2、中心在原点，八个顶点都在 ±1 上。先把它的数数清楚，后面反复要用：</p>
+
+<div class="step">
+  <b>第 1 步：数面。</b>立方体有 6 个四边形面。每个面切成 2 个三角形 → 三角网格里 <b>F = 12</b> 个三角形。<br>
+  <b>第 2 步：数角。</b>每个三角形 3 个角 → 一共 12 × 3 = <b>36 个角</b>。<br>
+  <b>第 3 步：数边。</b>立方体每条棱正好被 2 个三角形共用 → <b>E = 36 ÷ 2 = 18</b>。<br>
+  <b>第 4 步：数顶点。</b><b>V = 8</b>。<br>
+  <b>第 5 步：代欧拉公式。</b>V − E + F = 8 − 18 + 12 = <b>2</b>。
+</div>
+
+<p>同一个立方体，不同表示占的地方差得很远：</p>
+
+<ul class="tight">
+  <li>三角网格：8 个坐标 + 12 个三元组索引。</li>
+  <li>CSG：一句话「正方体，边长 2」。</li>
+  <li>B-Rep：6 张面 + 12 条边 + 8 个顶点，外加邻接指针。</li>
+  <li>体素：一个 4 × 4 × 4 的 0/1 数组（粗略覆盖这个立方体）。</li>
+</ul>
+
+<h3>11.1.4 先立四块牌子：符号与空间</h3>
+
+<p>这一章最容易看晕的地方，是同一个字母在不同小节里身份不一样。先把牌子立好：</p>
+
+<table>
+  <thead><tr><th>符号</th><th>它是什么</th><th>在哪个空间 / 单位</th><th>一句话记住</th></tr></thead>
+  <tbody>
+    <tr><td><var>V</var>, <var>E</var>, <var>F</var></td><td>顶点、边、三角形的个数</td><td>纯计数</td><td>数出来的整数</td></tr>
+    <tr><td><var>v</var><sub>1</sub>, <var>v</var><sub>2</sub>, <var>v</var><sub>3</sub></td><td>一个三角形三个角的位置</td><td>模型空间，建模时的长度单位</td><td>是坐标，不是编号</td></tr>
+    <tr><td>索引 <code>v 1 2 3</code></td><td>指向顶点表的编号</td><td>OBJ 从 1 开始；PLY、C++ 从 0 开始</td><td>是编号，不是坐标</td></tr>
+    <tr><td><var>n</var><sub>f</sub></td><td>面法向：这张三角面朝哪</td><td>模型空间；不归一化时长度 = 2S</td><td>一张面的方向</td></tr>
+    <tr><td><var>n</var><sub>v</sub></td><td>顶点法向：这个角朝哪</td><td>模型空间，已归一化</td><td>几个面平均出来的方向</td></tr>
+    <tr><td><var>S</var></td><td>三角形面积</td><td>模型空间（算法向）或屏幕空间（算权重）</td><td>算权重用的</td></tr>
+    <tr><td><var>λ</var><sub>A</sub>, <var>λ</var><sub>B</sub>, <var>λ</var><sub>C</sub></td><td>重心坐标：像素在三角形里占三个角的比例</td><td>屏幕像素空间，三个加起来等于 1</td><td>三个比例，和为 1</td></tr>
+    <tr><td><var>z</var><sub>A</sub>, <var>z</var><sub>B</sub>, <var>z</var><sub>C</sub></td><td>三个顶点到相机的深度（正数）</td><td>相机空间，<var>z</var> = |<var>z</var><sub>e</sub>| = −<var>z</var><sub>e</sub></td><td>越大越远</td></tr>
+    <tr><td><var>z</var><sub>P</sub></td><td>这个像素处插出来的深度</td><td>相机空间</td><td>像素自己的深度</td></tr>
+  </tbody>
+</table>
+
+<div class="callout pitfall">
+  <span class="tag">四条规矩（和前面「坐标护照」是同一个意思）</span>
+  <ol class="tight">
+    <li><strong>说一个数，先报它在哪个空间。</strong> <var>n</var><sub>f</sub> 在模型空间算，<var>λ</var> 在屏幕像素空间求，<var>z</var> 是相机空间的深度。混着用一定出错。</li>
+    <li><strong>索引不是坐标。</strong> v 表第 3 行是「编号 3 的那个顶点」，不是「坐标等于 3」。</li>
+    <li><strong><var>n</var><sub>f</sub> 的长度有含义。</strong>不归一化时它正好等于两倍面积 2S，这一点决定了 11.8 的加权方式。</li>
+    <li><strong>全课只有 11.9 一处跨三个空间：</strong>法向在模型空间给，权重在屏幕空间算，深度在相机空间取。到那一节会重新声明。</li>
+  </ol>
+</div>
+
+<h2>11.2 三角网格：给显卡看的那一种</h2>
+
+<p><strong>一句话：三角网格 = 顶点表 + 面表。坐标只存一份，面里只写编号。这样省内存，显卡也正好只认三角形。</strong></p>
+
+<h3>11.2.1 为什么非要「索引」：先算一笔账</h3>
+
+<p>立方体有 12 个三角形。最笨的存法是每个三角形都把三个顶点的坐标完整抄一遍，这叫「独立三角形」，STL 文件就这么存。算一下要多少个数：</p>
+
+<div class="step">
+  <b>独立三角形存法：</b>12 个三角形 × 3 个顶点 = 36 个坐标。每个坐标 3 个 float → 36 × 3 = <b>108 个数</b>。<br>
+  <b>可是立方体其实只有 8 个不同的顶点。</b>同一个角被 3 个面、6 个三角形用着，坐标一模一样，抄了 6 遍。<br>
+  <b>索引存法：</b>顶点表存 8 个坐标 = 24 个数；面表存 12 个三角形，每个记 3 个编号 = 36 个整数。总共 <b>60 个数</b>，是原来的一半多一点。
+</div>
+
+<p>模型越大，这个差距越夸张。斯坦福兔子有 144,046 个面：</p>
+
+<ul class="tight">
+  <li>按独立三角形存：144,046 × 3 = <strong>432,138 个顶点坐标</strong>，约 43 万个。</li>
+  <li>按索引存：只需要 <strong>72,027 个顶点</strong>，大约是原来的 1/6。</li>
+  <li>内存：顶点约 72,027 × 12 字节 ≈ 0.86 MB，索引约 144,046 × 3 × 4 字节 ≈ 1.73 MB，连起来约 <strong>2.6 MB</strong>；独立三角形约 432,138 × 12 字节 ≈ <strong>5.2 MB</strong>。差不多省一半。</li>
+</ul>
+
+<div class="plain">
+  <span class="tag">像在通讯录里存号码</span>
+  <p>班里 50 个人，你要给每人发三条短信。笨办法是把每个人的手机号在每条短信后面都抄一遍；索引的办法是通讯录存一次号码，短信里只写「发给 17 号」。顶点表就是通讯录，面表就是写着编号的短信。</p>
+</div>
+
+<p>这就是为什么所有游戏引擎、所有 OBJ 文件都用索引。</p>
+
+<h3>11.2.2 三个集合与欧拉公式：一把验收模型的尺子</h3>
+
+<p>三角网格就是三个集合：</p>
+
+<ul class="tight">
+  <li><strong>顶点 V</strong> = {<var>v</var><sub>1</sub>, …, <var>v</var><sub>V</sub>}，每个 <var>v</var><sub>i</sub> 是一个三维坐标。</li>
+  <li><strong>边 E</strong>：两个顶点之间的连线。通常<strong>不单独存</strong>，需要时从面里推出来，或者另建邻接表。</li>
+  <li><strong>面 F</strong>：每个面存三个顶点编号，按逆时针排（逆时针是给法向定方向用的，11.8 会讲）。</li>
+</ul>
+
+<p>封闭、无把手的三角网格（拓扑上是球）满足两个等式：</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">封闭、无把手的三角网格（拓扑上是球）的两条计数关系</span>
+  <math display="block">
+    <mn>2</mn><mi>E</mi><mo>=</mo><mn>3</mn><mi>F</mi>
+    <mspace width="2em"></mspace>
+    <mi>V</mi><mo>−</mo><mi>E</mi><mo>+</mo><mi>F</mi><mo>=</mo><mn>2</mn>
+  </math>
+</div>
+
+<p>第一条的来历：每个三角形有 3 条边，一共 3F 个「边的位置」；封闭曲面每条边正好被 2 个三角形共用，所以 E = 3F ÷ 2。第二条就是欧拉公式。</p>
+
+<p><strong>欧拉公式不是装饰，是一把尺子。</strong>导出一个模型后算一下 V − E + F：</p>
+
+<table>
+  <thead><tr><th>算出来的值</th><th>说明什么</th><th>例子</th></tr></thead>
+  <tbody>
+    <tr><td><strong>2</strong></td><td>封闭的、没有洞的曲面（拓扑上是一个球）</td><td>立方体、封闭的兔子</td></tr>
+    <tr><td><strong>1</strong></td><td>带边界的曲面（拓扑上是一个圆盘）</td><td>一张弯起来的纸、开口盒子、两个三角形拼的四边形</td></tr>
+    <tr><td><strong>3、4 或更大</strong></td><td>对单个封闭曲面来说：有破洞（缺了面）、有重复边，或者索引接错了</td><td>立方体少接一条边（E 少 1）会变成 3</td></tr>
+    <tr><td><strong>0 或负数</strong></td><td>封闭的，但穿了「把手」（环柄）——这不是错误，是另一种拓扑</td><td>甜甜圈（环面）是 0；每多一个把手再减 2</td></tr>
+  </tbody>
+</table>
+
+<p>3D 打印前必做这一步。注意：欧拉数只反映「拓扑」，不反映形状——球面拉成兔子还是 2；但两个互不相连的封闭块加起来是 4（每个是 2）。要确认真的水密，还得像 11.8.5 的程序那样逐条边检查「恰好被两个面、以相反方向共用」。</p>
+
+<h3>11.2.3 一个顶点平均被几个面共享</h3>
+
+<p>这个数很要紧，因为 11.8 算顶点法向时要拿它当直觉。封闭三角网格里每个面 3 条边、每条边 2 个面，所以 2E = 3F。于是平均每个顶点连的三角形个数是：</p>
+
+<div class="mathblock">
+  <span class="mathlabel">平均度：三角形角的总数 ÷ 顶点数</span>
+  <math display="block">
+    <mover><mi>d</mi><mo>¯</mo></mover>
+    <mo>=</mo>
+    <mfrac><mrow><mn>2</mn><mi>E</mi></mrow><mi>V</mi></mfrac>
+    <mo>=</mo>
+    <mfrac><mrow><mn>3</mn><mi>F</mi></mrow><mi>V</mi></mfrac>
+  </math>
+</div>
+
+<p>拿斯坦福兔子算：F = 144,046、V = 72,027，平均度 = 3 × 144,046 ÷ 72,027 = 432,138 ÷ 72,027 = 5.9998 ≈ <strong>6</strong>。</p>
+
+<p>「平均每个顶点连 6 个三角形」不是巧合。想象一张无限大的平整桌面，用正三角形铺满它，每个顶点周围正好围一圈 6 个三角形。曲面弯了会让个别点多一点或少一点，但平均下来还是接近 6。</p>
+
+<p>立方体是个小例外：3 × 12 ÷ 8 = <strong>4.5</strong>。它当然不是每个顶点都连 4.5 个。实际每个角连的个数，取决于每个四边形怎么切对角线。笔记 8.2.3 说「8.0 的切法下 v<sub>0</sub> 恰好是每个面的对角线端点，所以连 6 个三角形」，那是笔记 8.6.7 演示程序里的另一份立方体数据；而 8.2.4 课件那份 <code>Crate1.blend</code> 导出的文件（也就是下一节和互动 ① 用的那份），数出来是：v1、v3、v6、v8 各连 5 个三角形，v2、v4、v5、v7 各连 4 个，平均 (4 × 5 + 4 × 4) ÷ 8 = 4.5 ✓。把互动 ① 的顶点挨个点一遍，读数里就写着每个角实际连几个面。</p>
+
+<h3>11.2.4 网格的两块硬伤与 LOD</h3>
+
+<p>三角网格有两块天生的短板：</p>
+
+<p><strong>第一，不精确。</strong>球只能用折面去逼近。一个半径 10 的球，用 32 段去围它的截面：</p>
+
+<div class="mathblock">
+  <span class="mathlabel">矢高：多边形边离圆弧最远处差多少</span>
+  <math display="block">
+    <mtable columnalign="center" rowspacing="3pt">
+      <mtr><mtd><mtext>最大偏差</mtext><mo>=</mo><mi>r</mi><mo>(</mo><mn>1</mn><mo>−</mo><mi>cos</mi><mfrac><mi>π</mi><mi>n</mi></mfrac><mo>)</mo></mtd></mtr>
+      <mtr><mtd><mo>=</mo><mn>10</mn><mo>(</mo><mn>1</mn><mo>−</mo><mi>cos</mi><mfrac><mi>π</mi><mn>32</mn></mfrac><mo>)</mo><mo>≈</mo><mn>0.048</mn></mtd></mtr>
+    </mtable>
+  </math>
+</div>
+
+<p>这里的 n 是段数：32 段把一整圈 360° 分成 32 份，每份对应圆心角 2π/32。折线的边走到中点时离圆弧最远，这个距离就是「矢高」<em>sagitta</em>。0.048 对画图来说看不出来，对造零件来说太大了。想更精确就加密段数，但三角形会跟着变多。</p>
+
+<p><strong>第二，数据量大。</strong>兔子 144,046 个面，索引约 1.73 MB，连顶点表一起约 2.6 MB。一整个场景几百上千件东西，全用最高精度根本画不动。</p>
+
+<p>所以实时渲染按距离换模型，这叫 <strong>LOD（Level of Detail，细节层次）</strong>：近处照原样用 144,046 面，中景简化到约 36,000 面，远处约 9,000 面（具体档位各引擎自己定，这里是量级）。</p>
+
+<p>怎么把 14 万砍到 3 万多？最常用的操作叫<strong>边折叠 edge collapse</strong>：把一条边的两个端点合并成一个点，这条边消失，挂在它两端的两个三角形也一起消失。一次折叠的结果：</p>
+
+<div class="step">
+  <b>顶点 −1、边 −3、面 −2。</b>验证一下欧拉数：V 减 1、E 减 3、F 减 2 → (V−1) − (E−3) + (F−2) = V − E + F，拓扑没变。<br>
+  <b>面数减半：</b>144,046 → 约 72,000，每次折叠少 2 个面 → 约 <b>3.6 万次</b>折叠（笔记按 72,023 算得 36,011，属于量级估算）。每次挑一条「最不影响外形」的边折掉。
+</div>
+
+<p>注意边折叠改的是<strong>拓扑</strong>（谁和谁相连），不只是挪顶点——这和参数化表示改一个数就换形状很不一样。</p>
+
+<div class="callout key">
+  <span class="tag">网格这一节要背的三句话</span>
+  <ol class="tight">
+    <li>网格 = 三个集合 V、E、F，面只存编号不存坐标。索引让兔子顶点数从约 43 万降到 7.2 万，连索引一起内存约省一半。</li>
+    <li>封闭三角网格 V − E + F = 2、2E = 3F、平均每顶点 3F/V ≈ 6 个面。这几个数可以拿来验收模型。</li>
+    <li>三角网格的优点：显卡原生支持、三角形一定是平面且一定凸所以插值方便、格式通用能表达细节。它<strong>不能</strong>精确表示曲面——这是考试最爱问的「哪一项不是优点」。</li>
+  </ol>
+</div>
+
+<h2>11.3 OBJ 文本格式：三张表 + 一个面表</h2>
+
+<p><strong>一句话：OBJ 是纯文本，一行记一条。位置、纹理坐标、法向各记一张表，面（<code>f</code>）里只写编号。读懂每一行在说什么，是这一节的目标。</strong></p>
+
+<h3>11.3.1 三张表：v、vt、vn</h3>
+
+<table class="obj">
+  <thead><tr><th>关键字</th><th>表名</th><th>每行存什么</th><th>例子</th></tr></thead>
+  <tbody>
+    <tr><td><code>v</code></td><td>顶点位置 vertex</td><td>三个浮点数 <var>x</var> <var>y</var> <var>z</var></td><td><code>v -1.000000 -1.000000 1.000000</code></td></tr>
+    <tr><td><code>vt</code></td><td>纹理坐标 texture coordinate</td><td>两个浮点数 (<var>u</var>, <var>v</var>)，就是第 9 课查纹理用的 (s, t)</td><td><code>vt 0.000000 1.000000</code></td></tr>
+    <tr><td><code>vn</code></td><td>顶点法向 normal</td><td>三个浮点数，通常已经归一化</td><td><code>vn 0.577350 0.577350 0.577350</code></td></tr>
+  </tbody>
+</table>
+
+<p>其余常见的关键字：<code>#</code> 开头是注释；<code>o</code>、<code>g</code> 给物体或分组起名；<code>s</code> 是平滑组；<code>mtllib</code>、<code>usemtl</code> 引用材质（下一小节讲）；<code>l</code> 是线段，<code>p</code> 是点。这些本课都不影响几何。</p>
+
+<h3>11.3.2 面 f：四种写法</h3>
+
+<p>面用 <code>f</code> 写。每个角可以写 1 到 3 个编号，用斜杠分开，这就是课件上那张「四种写法」：</p>
+
+<table class="obj">
+  <thead><tr><th>写法</th><th>三个字段的含义</th><th>什么时候这么写</th></tr></thead>
+  <tbody>
+    <tr><td><code>f 1 2 3</code></td><td>只给位置</td><td>平面着色，不要纹理和法向</td></tr>
+    <tr><td><code>f 1/1 2/2 3/3</code></td><td>位置 / 纹理</td><td>只有贴图，不要平滑法向</td></tr>
+    <tr><td><code>f 1//1 2//1 3//1</code></td><td>位置 // 法向</td><td>没有贴图但要平滑法向。双斜杠就是中间那项空着</td></tr>
+    <tr><td><code>f 1/2/1 2/4/1 3/1/1</code></td><td>位置 / 纹理 / 法向</td><td>完整写法（同一个法向编号可以配不同的位置、纹理编号）</td></tr>
+  </tbody>
+</table>
+
+<div class="plain">
+  <span class="tag">读 f 5/1 6/2 2/3 就像念点名册</span>
+  <p>这个三角形的三个角，分别是：第 <strong>5</strong> 个顶点配第 <strong>1</strong> 个纹理坐标；第 <strong>6</strong> 个顶点配第 <strong>2</strong> 个纹理坐标；第 <strong>2</strong> 个顶点配第 <strong>3</strong> 个纹理坐标。它把原来的四边形拆成了两个三角形，所以同一个位置编号会出现在两个 <code>f</code> 里。</p>
+</div>
+
+<div class="callout exam">
+  <span class="tag">三条必须先记住的规矩</span>
+  <ol class="tight">
+    <li><strong>索引从 1 开始，不是 0。</strong>写 C++ 存进数组时要减 1。</li>
+    <li><strong>三套编号互相独立。</strong>位置编号 1 完全可以配纹理编号 2、法向编号 1。第 1 个角和第 3 个角<strong>可以共用同一个法向编号</strong>（比如 <code>f 1/2/1 2/4/1 3/1/1</code> 里两个角都是 <code>/1</code>）：法向编号说的是「这个角朝向哪」，只要两个角在模型上指向同一个方向，就合法。位置编号不同、法向编号相同，一点问题没有。</li>
+    <li><strong>负数表示从末尾倒数。</strong><code>f -1 -2 -3</code> 是「表里最后三个顶点」，导出模型时很方便。</li>
+  </ol>
+</div>
+
+<h3>11.3.3 课件里的立方体 OBJ（Crate1.blend 导出）</h3>
+
+<p>这就是笔记 8.2.4 和互动 ① 用的那份文件：8 行 <code>v</code>、4 行 <code>vt</code>、然后 12 行 <code>f</code>。注意它原本是 6 个四边形，导出时每个四边形被拆成两个三角形；它<strong>没有</strong>写 <code>vn</code>，法向要靠我们后面自己算。</p>
+
+<pre><code>v -1.000000 -1.000000  1.000000
+v -1.000000 -1.000000 -1.000000
+v  1.000000 -1.000000 -1.000000
+v  1.000000 -1.000000  1.000000
+v -1.000000  1.000000  1.000000
+v -1.000000  1.000000 -1.000000
+v  1.000000  1.000000 -1.000000
+v  1.000000  1.000000  1.000000
+vt 0.000000 0.000000
+vt 1.000000 0.000000
+vt 1.000000 1.000000
+vt 0.000000 1.000000
+# 原四边形 (5,6,2,1) → 两个三角形 (5,6,2) 和 (5,2,1)
+f 5/1 6/2 2/3
+f 5/1 2/3 1/4
+# 原四边形 (6,7,3,2)
+f 6/1 7/2 3/3
+f 6/1 3/3 2/4
+# 原四边形 (7,8,4,3)
+f 7/1 8/2 4/3
+f 7/1 4/3 3/4
+# 原四边形 (8,5,1,4)
+f 8/1 5/2 1/3
+f 8/1 1/3 4/4
+# 原四边形 (1,2,3,4)
+f 1/1 2/2 3/3
+f 1/1 3/3 4/4
+# 原四边形 (8,7,6,5)
+f 8/1 7/2 6/3
+f 8/1 6/3 5/4</code></pre>
+
+<p>数一下：8 个顶点、12 个三角形——正好是 11.1.3 数出来的 V = 8、F = 12。<code>v</code> 只有 8 行而不是 36 行，就是索引的功劳。</p>
+
+<div class="demo stack">
+  <canvas id="obj-canvas" width="520" height="360"></canvas>
+  <div class="controls">
+    <label>点一个顶点或一个三角形，看它在文件里是哪几行
+      <select id="obj-pick">
+        <option value="v:1">顶点 v1 (-1, -1, 1)</option>
+        <option value="v:2">顶点 v2 (-1, -1, -1)</option>
+        <option value="v:3">顶点 v3 (1, -1, -1)</option>
+        <option value="v:4">顶点 v4 (1, -1, 1)</option>
+        <option value="v:5">顶点 v5 (-1, 1, 1)</option>
+        <option value="v:6">顶点 v6 (-1, 1, -1)</option>
+        <option value="v:7">顶点 v7 (1, 1, -1)</option>
+        <option value="v:8">顶点 v8 (1, 1, 1)</option>
+        <option value="f:1">三角形 f1  「f 5/1 6/2 2/3」</option>
+        <option value="f:2">三角形 f2  「f 5/1 2/3 1/4」</option>
+        <option value="f:3">三角形 f3  「f 6/1 7/2 3/3」</option>
+        <option value="f:4">三角形 f4  「f 6/1 3/3 2/4」</option>
+        <option value="f:5">三角形 f5  「f 7/1 8/2 4/3」</option>
+        <option value="f:6">三角形 f6  「f 7/1 4/3 3/4」</option>
+        <option value="f:7">三角形 f7  「f 8/1 5/2 1/3」</option>
+        <option value="f:8">三角形 f8  「f 8/1 1/3 4/4」</option>
+        <option value="f:9">三角形 f9  「f 1/1 2/2 3/3」</option>
+        <option value="f:10">三角形 f10 「f 1/1 3/3 4/4」</option>
+        <option value="f:11">三角形 f11 「f 8/1 7/2 6/3」</option>
+        <option value="f:12">三角形 f12 「f 8/1 6/3 5/4」</option>
+      </select>
+    </label>
+    <label>透视强弱（相机拉近）<span class="val" id="obj-persp-v">0%</span>
+      <input id="obj-persp" type="range" min="0" max="100" step="1" value="0">
+      <span class="hint">往右拖：相机靠近，近大远小开始明显</span>
+    </label>
+    <label>水平旋转 <span class="val" id="obj-yaw-v">38°</span>
+      <input id="obj-yaw" type="range" min="-180" max="180" step="1" value="38">
+    </label>
+    <label>俯仰 <span class="val" id="obj-pitch-v">24°</span>
+      <input id="obj-pitch" type="range" min="-80" max="80" step="1" value="24">
+    </label>
+    <span class="hint">也可以直接在画布上拖动来转立方体。</span>
+    <pre class="readout" id="obj-readout"></pre>
+  </div>
+</div>
+
+<p class="tiny">互动说明：这是把 OBJ 真的解析后画的。橙色是你选中的顶点（连出的棱加粗）或三角形；橙黄色是它周围的三角形。若选中的三角形此刻转到背面，会用虚线画出轮廓——真实渲染器里它会被背面剔除，所以不会显示。</p>
+
+<h3>11.3.4 为什么 OBJ 要把位置、纹理、法向拆成三张表？</h3>
+
+<p>因为<strong>同一个位置可能对应多个法向</strong>。立方体的一个角，几何上只有一个位置，但它的三个面朝三个完全不同的方向。要让立方体看起来是硬的（棱角分明），这个角在画的时候就必须配三个不同的法向。</p>
+
+<p>三张表分开存，就能表达「同一位置、不同属性」的组合：位置表里这个角只存一次，面表里它在不同三角形里配不同的 <code>vn</code>。要是合成一张表，每个顶点只能有一组属性，就只能二选一：要么硬边分不开，要么顶点被复制三遍。</p>
+
+<p>拿第 10 课做对比：用光线追踪去交一个立方体时，如果拿 12 个三角形去测，<strong>每个三角形自己就是一个平面</strong>，交点法向取该三角形自己的叉积面法向，所以棱是硬的。硬边和软边真正影响的是「着色时每个角用哪个法向」：同一个几何位置，在不同面里配不同的 <code>vn</code> 就是硬边；8 个位置共用一个平均法向，尖角就会被光照画得像圆球。渲染时一个顶点到底带几个法向，取决于你要硬边还是软边，而 OBJ 的面表把这个选择留给了文件作者。</p>
+
+<div class="callout pitfall">
+  <span class="tag">两种「立方体法向」别搞混</span>
+  <p><strong>硬边</strong>：每个面用自己的面法向。8 个几何顶点在渲染时拆成 6 × 4 = <strong>24 个「位置 + 法向」</strong>（若按三角形拆是 36 个角，但同一面内法向相同，顶点仍可合并）。<br><strong>软边</strong>：8 个顶点各用一个平均法向，算出来指向体对角线（11.8 会算）。面表里只要写 <code>f 1 2 3</code> 这种纯位置，渲染器自己算法向就是软的。</p>
+</div>
+
+<h3>11.3.5 材质库：mtllib 与 usemtl</h3>
+
+<p>OBJ 只负责「形状长什么样」，颜色、反光强弱这些<strong>材质</strong>写在旁边的 <code>.mtl</code> 文件里。一个 OBJ 里通常有这两种行：</p>
+
+<pre><code># 这份模型要用到的材质都定义在 crate.mtl 里
+mtllib crate.mtl
+# 这个物体叫 Crate
+o Crate
+...
+# 从这里开始的面，用 Wood 这种材质
+usemtl Wood
+f 5/1 6/2 2/3
+f 5/1 2/3 1/4
+# 从这里开始的面，换成 Metal
+usemtl Metal
+f 1/1 2/2 3/3</code></pre>
+
+<p>对应的 <code>crate.mtl</code> 是另一份文本，每个 <code>newmtl</code> 开一段，后面几行描述这种材质。下面是一份示意文件（数值是举例，用来和前面学过的符号对上号）：</p>
+
+<pre><code>newmtl Wood
+# Ka：环境光反射系数（第 8 课的 k_a）
+Ka 0.25 0.18 0.10
+# Kd：漫反射系数（第 8 课的 k_d）
+Kd 0.65 0.45 0.25
+# Ks：镜面反射系数（第 8 课的 k_s）
+Ks 0.10 0.10 0.10
+# Ns：高光指数（第 8 课的 n_s）
+Ns 16.0
+# d：不透明度（1 = 完全不透明）
+d 1.0
+# illum：光照模型编号（2 = 漫反射 + 镜面）
+illum 2
+# map_Kd：漫反射贴图文件名（第 9 课的颜色纹理）
+map_Kd wood.png</code></pre>
+
+<p>读文件的流程就是：遇到 <code>mtllib</code> 就记下文件名，稍后去读那份 <code>.mtl</code>；遇到 <code>usemtl 名字</code> 就把「当前材质」切成它；之后每个 <code>f</code> 都记着「我属于当前这种材质」。这样同一件模型上木头和金属可以共存。第 10 课给每个交点存了「法向 / 材质 / 内外命中」，这里的材质就是那份数据从文件里来的方式。</p>
+
+<p class="tiny">注意：mtllib/usemtl 是 Wavefront OBJ 的标准扩展，几乎所有导出器都支持；本课的互动只解析几何（v/vt/vn/f），不读 .mtl。贴图文件名、颜色空间（sRGB 还是线性）由你的渲染器决定，第 9 课已经讲过伽马。</p>
+
+<h2>11.4 PLY：把属性挂在顶点上</h2>
+
+<p><strong>一句话：PLY 先写一段「表头」声明每个顶点有哪些属性，然后每行数据直接跟着这些属性。它和 OBJ 最大的区别是：属性挂在顶点上，索引从 0 开始。</strong></p>
+
+<p>笔记 8.2.5 给了一份完整的 PLY 立方体文件，开头长这样：</p>
+
+<pre><code>ply
+format ascii 1.0
+element vertex 8
+property float x
+property float y
+property float z
+property uchar red
+property uchar green
+property uchar blue
+element face 12
+property list uchar int vertex_indices
+end_header
+-1.0 -1.0 -1.0  255   0   0
+ 1.0 -1.0 -1.0    0 255   0
+ 1.0  1.0 -1.0    0   0 255
+-1.0  1.0 -1.0  255 255   0
+-1.0 -1.0  1.0  255   0 255
+ 1.0 -1.0  1.0    0 255 255
+ 1.0  1.0  1.0  255 255 255
+-1.0  1.0  1.0  128 128 128
+3 0 1 2
+3 0 2 3
+...（共 12 行）</code></pre>
+
+<p>这份文件正好是个立方体：8 行顶点，每行后面跟着自己的 RGB；12 行面，每行开头那个 3 表示「这个面有 3 个角」。读 PLY 时有三处和 OBJ 相反，必须注意：</p>
+
+<ol class="tight">
+  <li><strong>索引从 0 开始。</strong><code>3 0 1 2</code> 读作「这个面有 3 个角，位置编号 0、1、2」。</li>
+  <li><strong>属性挂在顶点上。</strong>颜色写在每个顶点行里，所以一个顶点只能有一种颜色。上面这个立方体 8 个角正好 8 种颜色，渲染出来是「每个面四个角渐变色」的效果；如果你想让某个面上出现硬色边（比如给这个面单独一种颜色），就做不到——除非把顶点复制开。这和 OBJ 把位置/颜色/法向拆成独立表正好相反。</li>
+  <li><strong>面的角数不固定。</strong><code>property list uchar int vertex_indices</code> 的意思是：先读一个 <code>uchar</code> 当个数，再读那么多个 <code>int</code>。所以 PLY 天生支持四边形、五边形，不需要导出时全拆成三角形。</li>
+</ol>
+
+<p>扫描数据几乎都是 PLY：扫描仪直接吐点，每个点带 RGB，没有面；后来的重建软件再补上 <code>element face</code>。PLY 也有二进制格式（表头里的 <code>format ascii</code> 会变成 <code>binary_little_endian</code>），省空间、读得快。</p>
+
+<h2>11.5 CSG：为了「想」出来的形状</h2>
+
+<p><strong>一句话：CSG 不存顶点，存的是「配方」——哪些基本体，用什么并、交、差拼起来。就像菜谱写「先烧水，再下面，最后加盐」，而不是把一碗面原样拍下来。</strong></p>
+
+<h3>11.5.1 CSG 只有两样东西</h3>
+
+<ul class="tight">
+  <li><strong>基本体素</strong>（不是前面说的体素网格！这里指 primitive，基本几何体）：立方体、球、圆柱、圆锥、圆环……每个都是「参数 + 位置」。</li>
+  <li><strong>布尔运算</strong>：并 ∪、交 ∩、差 −、补 ¬。再配上平移、旋转、缩放，就能拼出零件。</li>
+</ul>
+
+<p>看三个例子就知道设计师为什么爱它：</p>
+
+<ul class="tight">
+  <li>「球挖掉一根横穿的圆柱」= <strong>S − C</strong>。</li>
+  <li>「带圆角的盒子」= <strong>B ∩（三个圆柱并起来）</strong>。</li>
+  <li>「齿轮」= 圆柱 − 一圈小圆柱 − 中心孔。</li>
+</ul>
+
+<p>关键在于：CSG 从来不存顶点，它存的是那棵树——参数和运算。「球半径从 2 改成 2.5」是一次改数字的操作，整颗零件立刻变样，不用重建任何东西。代价是：<strong>它不能直接画。</strong>显卡要三角形，CSG 得先「求值」成网格，这一步叫边界求值（B-rep evaluation，也叫网格化），有精度损失，也慢。</p>
+
+<h3>11.5.2 一棵树：R = (S ∪ C) − B</h3>
+
+<p>全章统一用这棵树：</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">三个体素的方程（模型空间）</span>
+  <math display="block">
+    <mtable columnalign="left" rowspacing="4pt">
+      <mtr><mtd><mi>S</mi><mtext> 球：</mtext><mspace width=".5em"/><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><msup><mi>y</mi><mn>2</mn></msup><mo>+</mo><msup><mi>z</mi><mn>2</mn></msup><mo>≤</mo><mn>4</mn></mtd></mtr>
+      <mtr><mtd><mi>C</mi><mtext> 圆柱：</mtext><mspace width=".5em"/><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><msup><mi>y</mi><mn>2</mn></msup><mo>≤</mo><mn>1</mn><mo>,</mo><mspace width=".6em"/><mo>|</mo><mi>z</mi><mo>|</mo><mo>≤</mo><mn>3</mn></mtd></mtr>
+      <mtr><mtd><mi>B</mi><mtext> 盒：</mtext><mspace width=".5em"/><mo>|</mo><mi>x</mi><mo>|</mo><mo>≤</mo><mn>0.5</mn><mo>,</mo><mspace width=".5em"/><mo>|</mo><mi>y</mi><mo>|</mo><mo>≤</mo><mn>3</mn><mo>,</mo><mspace width=".5em"/><mo>|</mo><mi>z</mi><mo>|</mo><mo>≤</mo><mn>3</mn></mtd></mtr>
+    </mtable>
+  </math>
+</div>
+
+<p>整棵树长这样：根是减号 <strong>−</strong>；它的左边是并集 <strong>∪</strong>（球 S 和圆柱 C 并起来），右边是盒子 B。叶子是体素，中间结点是运算，根是最终实体。</p>
+
+<figure class="csg-fig">
+  <svg viewBox="0 0 520 340" role="img" aria-label="CSG 表达式树：根是减号，左孩子是并集（叶子 S 球和 C 圆柱），右孩子是叶子 B 盒。整棵树 R = (S ∪ C) − B。" style="width:100%;max-width:520px;display:block;margin:0 auto;background:#fffdf8;border:1px solid var(--rule);border-radius:8px">
+    <!-- 连接线：先画线，再画节点把线头盖住 -->
+    <g fill="none" stroke="#9a9388" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M260 76 L260 88 L128 88 L128 108"/>
+      <path d="M260 88 L380 88 L380 190"/>
+      <path d="M128 156 L128 260 L68 260 L68 282"/>
+      <path d="M128 260 L188 260 L188 282"/>
+    </g>
+    <!-- 根：减法 -->
+    <rect x="222" y="20" width="76" height="56" rx="10" fill="#fbe7dc" stroke="#a8431f" stroke-width="2"/>
+    <text x="260" y="57" font-size="30" font-weight="700" text-anchor="middle" fill="#a8431f">−</text>
+    <text x="312" y="42" font-size="13" font-weight="600" fill="#8a4512">根：最终实体</text>
+    <text x="312" y="60" font-size="13" fill="#8a4512">R = (S ∪ C) − B</text>
+    <!-- 中间结点：并集 -->
+    <rect x="90" y="108" width="76" height="48" rx="10" fill="#e6f0e8" stroke="#2f6b46" stroke-width="2"/>
+    <text x="128" y="140" font-size="26" font-weight="700" text-anchor="middle" fill="#2f6b46">∪</text>
+    <text x="178" y="124" font-size="13" font-weight="600" fill="#2f6b46">中间结点：运算</text>
+    <text x="178" y="141" font-size="13" fill="#2f6b46">S 和 C 先并起来</text>
+    <!-- 叶子：S 球 -->
+    <rect x="24" y="282" width="88" height="42" rx="10" fill="#fff3df" stroke="#b06a12" stroke-width="2"/>
+    <text x="68" y="308" font-size="16" font-weight="700" text-anchor="middle" fill="#8a4512">S 球</text>
+    <!-- 叶子：C 圆柱 -->
+    <rect x="144" y="282" width="88" height="42" rx="10" fill="#fff3df" stroke="#b06a12" stroke-width="2"/>
+    <text x="188" y="308" font-size="16" font-weight="700" text-anchor="middle" fill="#8a4512">C 圆柱</text>
+    <!-- 叶子：B 盒 -->
+    <rect x="336" y="190" width="88" height="42" rx="10" fill="#fff3df" stroke="#b06a12" stroke-width="2"/>
+    <text x="380" y="216" font-size="16" font-weight="700" text-anchor="middle" fill="#8a4512">B 盒</text>
+    <!-- 右侧说明 -->
+    <text x="434" y="207" font-size="12.5" font-weight="600" fill="#8a5a1f">叶子：体素</text>
+    <text x="434" y="224" font-size="12.5" fill="#8a5a1f">只存参数</text>
+  </svg>
+  <figcaption>图 11-1　CSG 的表达式树：整棵树就是模型。叶子是带参数的基本体素（橙色：S 球 r = 2，C 圆柱 r = 1、|z| ≤ 3，B 盒 |x| ≤ 0.5），内部结点是布尔运算（绿色并集、红色减法），根是最终实体。注意根左边是 ∪ 结点、右边是 B 叶子——B 不是和 S、C 并列的第三个孩子，而是被减掉的那一支。判定一个点：先从叶子算出三个「在不在」，再沿连线往上，先做一次「或」得到并集，再做一次「且非」得到 R。</figcaption>
+</figure>
+
+<div class="plain">
+  <span class="tag">像在厨房里按菜谱做菜</span>
+  <p>「球 ∪ 圆柱」就是把一块圆球面团和一根圆柱形面团揉在一起（并）；「再减去盒子」就是拿一个盒形模具，把面团里凡是落进盒子的部分全部挖掉（差）。模具长什么样（B 的方程）、面团多大（S、C 的方程），全写在配方里。配方只有 3 个叶子、2 个运算，存成文本大约 200 字节；同样一个形状换成网格要几千个三角形、几十 KB。</p>
+</div>
+
+<p>布尔运算怎么判「在不在」，就是四条逻辑：</p>
+
+<table>
+  <thead><tr><th>运算</th><th>记号</th><th>点 <var>p</var> 在结果里，当且仅当</th><th>大白话</th></tr></thead>
+  <tbody>
+    <tr><td>并 union</td><td><var>A</var> ∪ <var>B</var></td><td><var>p</var> ∈ <var>A</var> 或 <var>p</var> ∈ <var>B</var></td><td>在任意一个里就算</td></tr>
+    <tr><td>交 intersection</td><td><var>A</var> ∩ <var>B</var></td><td><var>p</var> ∈ <var>A</var> 且 <var>p</var> ∈ <var>B</var></td><td>两个里都在才算</td></tr>
+    <tr><td>差 difference</td><td><var>A</var> − <var>B</var></td><td><var>p</var> ∈ <var>A</var> 且 <var>p</var> ∉ <var>B</var></td><td>在 A 里、且没被 B 挖掉</td></tr>
+    <tr><td>补 complement</td><td>¬<var>A</var></td><td><var>p</var> ∉ <var>A</var></td><td>内外翻过来</td></tr>
+  </tbody>
+</table>
+
+<h3>11.5.3 判断一个点在不在结果里：课件原题</h3>
+
+<p>这是 CSG 唯一必须会算的事：<strong>照着树从叶子往上算，每个结点回答一次「在 / 不在」。</strong>看笔记里的原题：R = (S ∪ C) − B，下面六个点哪些在结果里？</p>
+
+<table>
+  <thead><tr><th>点</th><th>在 S 里？</th><th>在 C 里？</th><th>在 B 里？</th><th>在 R 里？</th><th>依据</th></tr></thead>
+  <tbody>
+    <tr><td><var>P</var><sub>1</sub>(1.5, 0, 0)</td><td>是（2.25 ≤ 4）</td><td>否（2.25 &gt; 1）</td><td>否（1.5 &gt; 0.5）</td><td><strong>是</strong></td><td>球壳上，没被盒子挖到</td></tr>
+    <tr><td><var>P</var><sub>2</sub>(0, 0, 0)</td><td>是</td><td>是</td><td>是</td><td><strong>否</strong></td><td>在并集里，但被 B 减掉</td></tr>
+    <tr><td><var>P</var><sub>3</sub>(0.9, 0, 3.5)</td><td>否（13.06 &gt; 4）</td><td>否（|z| = 3.5 &gt; 3）</td><td>否</td><td><strong>否</strong></td><td>什么都不满足</td></tr>
+    <tr><td><var>P</var><sub>4</sub>(0.9, 0, 2.5)</td><td>否（7.06 &gt; 4）</td><td>是</td><td>否（0.9 &gt; 0.5）</td><td><strong>是</strong></td><td>柱身伸出来的那段</td></tr>
+    <tr><td><var>P</var><sub>5</sub>(0.2, 0, 2.5)</td><td>否</td><td>是</td><td>是（0.2 ≤ 0.5）</td><td><strong>否</strong></td><td>柱身被盒子掏空</td></tr>
+    <tr><td><var>P</var><sub>6</sub>(3, 0, 0)</td><td>否（9 &gt; 4）</td><td>否</td><td>否</td><td><strong>否</strong></td><td>在外面</td></tr>
+  </tbody>
+</table>
+
+<p>手算一遍 <var>P</var><sub>4</sub> 和 <var>P</var><sub>5</sub>，体会「每个叶子都要查」：</p>
+
+<div class="step">
+  <b>P<sub>4</sub> = (0.9, 0, 2.5)：</b><br>
+  S：x² + y² + z² = 0.81 + 0 + 6.25 = 7.06 &gt; 4 → 不在球里。<br>
+  C：x² + y² = 0.81 ≤ 1，且 |z| = 2.5 ≤ 3 → 在圆柱里。<br>
+  B：|x| = 0.9 &gt; 0.5 → 不在盒子里。<br>
+  S ∪ C：不在 S、但在 C → <b>在并集里</b>。再减 B：在并集里、且不在 B → <b>在 R 里</b>。
+</div>
+
+<div class="step">
+  <b>P<sub>5</sub> = (0.2, 0, 2.5)：</b><br>
+  S：0.04 + 0 + 6.25 = 6.29 &gt; 4 → 不在球里。<br>
+  C：0.04 ≤ 1，|z| = 2.5 ≤ 3 → 在圆柱里。<br>
+  B：|x| = 0.2 ≤ 0.5，|y| = 0，|z| = 2.5 ≤ 3 → <b>在盒子里</b>。<br>
+  在并集里，但「并集 − B」要求不在 B → <b>不在 R 里</b>。这就是柱子中间被盒子挖空的那段。
+</div>
+
+<div class="demo stack">
+  <canvas id="csg-canvas" width="520" height="370"></canvas>
+  <div class="controls">
+    <label>选一个点，看它逐层被判「在不在」
+      <select id="csg-point">
+        <option value="0">P1 (1.5, 0, 0) —— 球壳上</option>
+        <option value="1">P2 (0, 0, 0) —— 原点</option>
+        <option value="2">P3 (0.9, 0, 3.5) —— 圆柱顶上面</option>
+        <option value="3">P4 (0.9, 0, 2.5) —— 柱身外侧</option>
+        <option value="4">P5 (0.2, 0, 2.5) —— 柱身靠轴</option>
+        <option value="5">P6 (3, 0, 0) —— 很远的 x 轴上</option>
+      </select>
+    </label>
+    <p class="tiny" style="margin:8px 0 0">图是 y = 0 平面切开的截面：暖橙色是最后留下的 R，淡紫色是被盒子 B 挖走的部分。蓝色虚线圆是球 S，绿色虚线矩形是圆柱 C 的轮廓，紫色点划线矩形是盒子 B。</p>
+    <p class="tiny" style="margin:12px 0 0">↓ 同一棵树的实时版：换一个点，看哪些结点亮成绿色。</p>
+    <div class="live-tree" aria-label="当前选点在 CSG 树上的判定结果">
+      <span class="tiny">当前选点在树上的结果（绿 = 在，灰 = 不在）：</span>
+      <svg id="csg-tree" viewBox="0 0 360 212" role="img" aria-label="CSG 树实时判定：选中点在各结点的在不在">
+        <g fill="none" stroke="#b8b0a3" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M180 38 L180 48 L94 48 L94 62"/>
+          <path d="M180 48 L268 48 L268 100"/>
+          <path d="M94 94 L94 114 L62 114 L62 134"/>
+          <path d="M94 114 L134 114 L134 134"/>
+        </g>
+        <g id="ct-minus" class="ct-node"><rect x="150" y="6" width="60" height="32" rx="8"/><text x="180" y="28">−</text></g>
+        <g id="ct-union" class="ct-node"><rect x="64" y="62" width="60" height="32" rx="8"/><text x="94" y="84">∪</text></g>
+        <g id="ct-B" class="ct-node leaf"><rect x="236" y="100" width="64" height="34" rx="8"/><text x="268" y="122">B 盒</text></g>
+        <g id="ct-S" class="ct-node leaf"><rect x="28" y="134" width="68" height="34" rx="8"/><text x="62" y="156">S 球</text></g>
+        <g id="ct-C" class="ct-node leaf"><rect x="100" y="134" width="68" height="34" rx="8"/><text x="134" y="156">C 圆柱</text></g>
+        <text x="308" y="122" class="ct-legend">← 被减掉</text>
+        <text id="ct-R" x="180" y="198" text-anchor="middle" class="ct-result">R：</text>
+      </svg>
+    </div>
+    <p class="tiny" id="csg-warn" style="display:none;margin:8px 0 0;color:#8a4512;background:#fbf1e2;border-radius:6px;padding:6px 9px"></p>
+    <pre class="readout" id="csg-readout"></pre>
+  </div>
+</div>
+
+<p class="tiny">互动说明：六个点全在 y = 0 平面上，所以截面图能标出它们的位置。图上绿点 = 在 R 里，红点 = 不在 R 里。注意 P3(0.9, 0, 3.5)：它的 x、z 投影落在圆柱轮廓内，但 z = 3.5 高出了圆柱顶端（|z| ≤ 3 不满足），所以不在 C 里——截面画的是 y = 0 那一刀，点的「在不在」要按三维方程判。如果某个点正好落在边界上，程序按「≤ 算在内」处理，这正是下面要说的坑。</p>
+
+<h3>11.5.4 CSG 的两个坑与短板</h3>
+
+<div class="callout pitfall">
+  <span class="tag">坑：边界上的点算不算「在」？</span>
+  <p>上面的判定都用 ≤，所以正好落在球面上的点算「在内」。这在布尔运算里会出事：两个体素共面的时候（比如两个盒子并排贴在一起），共用的那个面上的点同时属于两边。并集没毛病，但<strong>差集会把那个面算出两份重合的副本</strong>，渲染时就是第 7 课讲过的 z-fighting（两个面抢同一个像素，闪）。</p>
+  <p>工程做法是给边界一个很小的 ε 偏移，或者干脆规定「半开区间」，让边界只算给一边。这和扫描线填充的顶点归属、射线法判内外用的是同一个技巧：<strong>边界只算一次。</strong></p>
+</div>
+
+<p>CSG 的短板有三条：</p>
+
+<ol class="tight">
+  <li><strong>不能直接渲染</strong>，要先转成网格，转的过程必然掉精度。</li>
+  <li><strong>两个曲面求交的精确交线很难算</strong>，转网格时棱上会出现锯齿。</li>
+  <li><strong>拼不出有机形状</strong>——角色的脸、兔子的耳朵，没法用球和圆柱拼出来。</li>
+</ol>
+
+<p class="tiny">补充：如果 CSG 里的基本体素是球、圆柱这类精确的隐式方程，第 10 课的光线求交可以直接拿来用：一根光线进入和离开每个体素是一段区间 [t<sub>in</sub>, t<sub>out</sub>]，并集是区间的并、交集是区间的交、差集是「在 A 里且不在 B 里」的区间。这也是 CSG 光线追踪能直接画的原因——但那是另一条路，本课只要求会判点在内在外。</p>
+
+<h2>11.6 B-Rep：为了「造」出来的形状</h2>
+
+<p><strong>一句话：B-Rep 存的是实体的边界——一张张有精确方程的面，以及面、边、顶点之间谁挨着谁。它不把曲面切成三角形，所以造出来的东西是精确的。</strong></p>
+
+<h3>11.6.1 为什么制造必须用精确记账</h3>
+
+<p>B-Rep（Boundary Representation，边界表示）存的是实体的边界：若干张<strong>面</strong>（平面、圆柱面、球面、样条面），面与面用<strong>边</strong>接缝，边与边交于<strong>顶点</strong>。</p>
+
+<p>它和三角网格最大的区别：面不是三角形，而是一块有精确方程的面。一个圆柱面在 B-Rep 里就是一个圆柱面（带轴线、半径、高度范围），不是 200 个三角形。这带来两个直接好处：</p>
+
+<ul class="tight">
+  <li><strong>判内外不用遍历三角形。</strong>把点代进圆柱方程就知道它在不在里面。</li>
+  <li><strong>刀路要贴着真实曲面走。</strong>加工时刀具需要精确的法向；用折面逼近的网格，刀路会有一道道小棱，这正是 11.2 里半径 10 的球差 0.048 的那种误差。</li>
+</ul>
+
+<p>欧拉公式在这里从「检查工具」升级成「验收标准」：</p>
+
+<ul class="tight">
+  <li><strong>封闭实体</strong>（球、立方体、齿轮）：V − E + F = 2。</li>
+  <li><strong>带边界的曲面</strong>（一张纸、开口盒）：V − E + F = 1。</li>
+  <li>算出来不是 1 也不是 2 → 模型有洞、有重复边，或者面没缝上。</li>
+</ul>
+
+<h3>11.6.2 半边结构：把每条边劈成两半</h3>
+
+<p>B-Rep 难的不是存，是查邻居：「这条边属于哪两个面？」「这个面旁边是谁？」倒角、抽壳、布尔运算全靠这个。最省事的办法叫<strong>半边 half-edge</strong>：一条无向边，两侧各有一个面，那就把它劈成两条有方向的半边，每条只属于一个面，并记住五个指针：</p>
+
+<table>
+  <thead><tr><th>字段</th><th>指什么</th><th>干什么用</th></tr></thead>
+  <tbody>
+    <tr><td><code>origin</code></td><td>起点顶点</td><td>知道这条半边从哪出发（终点是 next 的起点）</td></tr>
+    <tr><td><code>twin</code></td><td>反向的那条半边（对面那条）</td><td>一跳就到对面那个面</td></tr>
+    <tr><td><code>face</code></td><td>所属的面</td><td>查「这个面有哪些边」</td></tr>
+    <tr><td><code>next</code></td><td>同一个面里的下一条半边</td><td>沿面走一圈</td></tr>
+    <tr><td><code>prev</code></td><td>同一个面里的前一条半边</td><td>反着走一圈</td></tr>
+  </tbody>
+</table>
+
+<div class="plain">
+  <span class="tag">像一条走廊两侧各有一扇门</span>
+  <p>走廊的墙就是一条无向边。墙的左边属于 A 房间，右边属于 B 房间，各开一扇门（两条半边），每扇门只归自己那间屋子管（<code>face</code>）。两扇门背靠背，互为 <code>twin</code>。想知道「隔壁是哪个房间」，推门过去看一眼就行（<code>e.twin.face</code>），不用绕整层楼把所有房间找一遍。</p>
+</div>
+
+<p><strong>课件的编号怎么对上号：</strong>课件把第 <var>i</var> 条无向边劈成两条半边，记作 <var>e</var><sub>i,1</sub> 和 <var>e</var><sub>i,2</sub>（脚标第二位数表示「哪一半」）。所以课件里会出现 <var>e</var><sub>3,1</sub>、<var>e</var><sub>3,2</sub> 这样的名字——第 3 条边的两半，方向相反、互为 twin。课件表里的列名和这里的字段一一对应：起点 = <code>origin</code>，相邻半边 = <code>twin</code>，面 = <code>face</code>，下条半边 = <code>next</code>，前条半边 = <code>prev</code>。</p>
+
+<h3>11.6.3 最小例子：两个三角形拼成的四边形</h3>
+
+<p>顶点 <var>A</var>(0, 0)、<var>B</var>(1, 0)、<var>C</var>(1, 1)、<var>D</var>(0, 1)。为了画图方便用二维坐标；真实 B-Rep 里是三维点，逻辑完全一样。两个面：<var>f</var><sub>1</sub> = △<var>ABC</var>，<var>f</var><sub>2</sub> = △<var>ACD</var>。它们共用对角线 <var>AC</var>，这条边被劈成 <var>e</var><sub>3</sub> 和 <var>e</var><sub>4</sub>，互为 twin。</p>
+
+<svg viewBox="0 0 520 250" role="img" aria-label="两个三角形 ABC 与 ACD 拼成四边形，六条有向半边 e1 到 e6 沿边界和共用对角线排布" style="width:100%;max-width:520px;display:block;margin:8px auto;background:#fffdf8;border:1px solid var(--rule);border-radius:8px">
+  <polygon points="120,200 390,200 390,50 120,50" fill="#eef3f8" stroke="none"/>
+  <line x1="120" y1="200" x2="390" y2="200" stroke="#24486b" stroke-width="2"/>
+  <line x1="390" y1="200" x2="390" y2="50" stroke="#24486b" stroke-width="2"/>
+  <line x1="390" y1="50" x2="120" y2="50" stroke="#24486b" stroke-width="2"/>
+  <line x1="120" y1="50" x2="120" y2="200" stroke="#24486b" stroke-width="2"/>
+  <line x1="120" y1="200" x2="390" y2="50" stroke="#a8431f" stroke-width="2.6"/>
+  <line x1="390" y1="50" x2="120" y2="200" stroke="#24486b" stroke-width="2" transform="translate(5,5)"/>
+  <text x="255" y="226" font-size="14" fill="#24486b" text-anchor="middle">e₁  A→B</text>
+  <text x="404" y="130" font-size="14" fill="#24486b">e₂  B→C</text>
+  <text x="410" y="70" font-size="14" fill="#24486b">e₅  C→D</text>
+  <text x="100" y="130" font-size="14" fill="#24486b" text-anchor="end">e₆  D→A</text>
+  <text x="260" y="165" font-size="14" fill="#a8431f" text-anchor="middle">e₃  C→A（f₁）</text>
+  <text x="228" y="85" font-size="14" fill="#24486b" text-anchor="middle">e₄  A→C（f₂）</text>
+  <circle cx="120" cy="200" r="4" fill="#1f1d1a"/><circle cx="390" cy="200" r="4" fill="#1f1d1a"/>
+  <circle cx="390" cy="50" r="4" fill="#1f1d1a"/><circle cx="120" cy="50" r="4" fill="#1f1d1a"/>
+  <text x="108" y="222" font-size="15" fill="#1f1d1a">A</text>
+  <text x="396" y="222" font-size="15" fill="#1f1d1a">B</text>
+  <text x="398" y="44" font-size="15" fill="#1f1d1a">C</text>
+  <text x="104" y="44" font-size="15" fill="#1f1d1a">D</text>
+  <text x="300" y="130" font-size="13" fill="#a8431f">f₁ = △ABC</text>
+  <text x="180" y="130" font-size="13" fill="#24486b">f₂ = △ACD</text>
+</svg>
+
+<p>六条半边的完整表（自己照着图就能填出来）：</p>
+
+<table>
+  <thead><tr><th>半边</th><th>起点 → 终点</th><th>twin</th><th>face</th><th>next</th><th>prev</th></tr></thead>
+  <tbody>
+    <tr><td><var>e</var><sub>1</sub></td><td>A → B</td><td>无（边界）</td><td><var>f</var><sub>1</sub></td><td><var>e</var><sub>2</sub></td><td><var>e</var><sub>3</sub></td></tr>
+    <tr><td><var>e</var><sub>2</sub></td><td>B → C</td><td>无（边界）</td><td><var>f</var><sub>1</sub></td><td><var>e</var><sub>3</sub></td><td><var>e</var><sub>1</sub></td></tr>
+    <tr><td><var>e</var><sub>3</sub></td><td>C → A</td><td><var>e</var><sub>4</sub></td><td><var>f</var><sub>1</sub></td><td><var>e</var><sub>1</sub></td><td><var>e</var><sub>2</sub></td></tr>
+    <tr><td><var>e</var><sub>4</sub></td><td>A → C</td><td><var>e</var><sub>3</sub></td><td><var>f</var><sub>2</sub></td><td><var>e</var><sub>5</sub></td><td><var>e</var><sub>6</sub></td></tr>
+    <tr><td><var>e</var><sub>5</sub></td><td>C → D</td><td>无（边界）</td><td><var>f</var><sub>2</sub></td><td><var>e</var><sub>6</sub></td><td><var>e</var><sub>4</sub></td></tr>
+    <tr><td><var>e</var><sub>6</sub></td><td>D → A</td><td>无（边界）</td><td><var>f</var><sub>2</sub></td><td><var>e</var><sub>4</sub></td><td><var>e</var><sub>5</sub></td></tr>
+  </tbody>
+</table>
+
+<p>核对三件事：</p>
+
+<ol class="tight">
+  <li><strong>next 走一圈回到自己。</strong><var>e</var><sub>1</sub> → <var>e</var><sub>2</sub> → <var>e</var><sub>3</sub> → <var>e</var><sub>1</sub>，正好是 <var>f</var><sub>1</sub> 的顶点序列 A、B、C；<var>e</var><sub>4</sub> → <var>e</var><sub>5</sub> → <var>e</var><sub>6</sub> → <var>e</var><sub>4</sub> 是 <var>f</var><sub>2</sub> 的 A、C、D。</li>
+  <li><strong>twin 成对且反向。</strong><var>e</var><sub>3</sub> 是 C→A，<var>e</var><sub>4</sub> 是 A→C，互为 twin。读 <code>e3.twin = e4 → e4.face = f2</code>：站在 <var>f</var><sub>1</sub> 的 <var>e</var><sub>3</sub> 上推门，对面是 <var>f</var><sub>2</sub>。</li>
+  <li><strong>欧拉对这张表成立。</strong>V = 4；E = 5（AB、BC、CA、CD、DA，中间的 AC 只算一条无向边）；F = 2 → 4 − 5 + 2 = <strong>1</strong>。这是一块带边界的曲面（一张弯起来的纸），所以是 1 不是 2，符合。</li>
+</ol>
+
+<h3>11.6.4 查邻居只要一跳</h3>
+
+<p>有了这张表，「<var>e</var><sub>3</sub> 另一侧是哪个面」变成两行代码：</p>
+
+<pre><code>// 返回半边 e 对面那个面的编号；e 是边界边（没有 twin）时返回 -1
+int twinFace(const HalfEdge&amp; e, const std::vector&lt;HalfEdge&gt;&amp; edges)
+{
+    int t = e.twin;
+    if (t &lt; 0)
+    {
+        return -1;            // 边界边，另一侧什么都没有
+    }
+    return edges[t].face;     // 一跳：先到反向半边，再看它属于谁
+}</code></pre>
+
+<p>这就是半边结构的全部价值：<strong>所有局部邻接查询都是 O(1)。</strong>换成一堆三角形，同样的问题要扫全部面找「哪个三角形也用了这条边」——B-Rep 的模型常有十万个面，扫一遍就没法做交互式倒角了。</p>
+
+<h3>11.6.5 B-Rep 的短板</h3>
+
+<ul class="tight">
+  <li><strong>数据结构复杂。</strong>写错一个 <code>next</code> 指针，整个模型就烂了，还很难查。</li>
+  <li><strong>建模难。</strong>每加一张面都要保证拓扑合法（欧拉数得对）。</li>
+  <li><strong>渲染前必须三角化。</strong>速度不如直接拿网格画。</li>
+  <li><strong>布尔运算比 CSG 难得多。</strong>CSG 的布尔只是在树上算逻辑；B-Rep 的布尔要算两张精确曲面的交线，再把结果重新缝成合法的半边表。</li>
+</ul>
+
+<h2>11.7 其它表示：点云、体素、隐式曲面</h2>
+
+<p><strong>一句话：点云是「扫描的原样」，体素是「三维的像素格子」，SDF 是「一个会告诉你离表面多远的函数」。它们各有一块网格做不了的地盘。</strong></p>
+
+<h3>11.7.1 点云：只有点，没有面</h3>
+
+<p>扫描仪（激光、结构光、摄影测量）一次吐出几百万个 (<var>x</var>, <var>y</var>, <var>z</var>)，没有面、没有边、没有拓扑，就是一个大数组。用途是<strong>测量、配准、重建</strong>。</p>
+
+<p><strong>点云不能直接光照。</strong>第 8 课的 Phong 公式第一项就要法向 <var>n</var>，而点云没有法向——一个孤立的点没有「朝哪」这回事。要渲染它，只有两条路：要么从邻域拟合（每个点找最近的 k 个邻居，用 PCA 估一个平面法向），要么先重建成网格。所以点云通常只是「原料」，画之前要变成网格。</p>
+
+<h3>11.7.2 体素：三维版的像素数组</h3>
+
+<p>把空间切成小格子，每格记「有没有东西」（或者密度、颜色）。它就是三维版的像素数组。算一笔内存账：</p>
+
+<table>
+  <thead><tr><th>分辨率</th><th>每格存什么</th><th>内存</th><th>结论</th></tr></thead>
+  <tbody>
+    <tr><td>256³</td><td>1 字节</td><td>16,777,216 字节 ≈ 16.7 MB</td><td>还行</td></tr>
+    <tr><td>1024³</td><td>1 字节</td><td>1,073,741,824 字节 ≈ 1.07 GB</td><td>崩了</td></tr>
+    <tr><td>1024³</td><td>1 bit（只存有无）</td><td>≈ 128 MB</td><td>勉强</td></tr>
+  </tbody>
+</table>
+
+<p>分辨率从 256 升到 1024，每边乘 4，总格数乘 4³ = <strong>64</strong>：16.7 MB × 64 ≈ 1.07 GB。所以体素只适合「相对粗糙」的形状，或者用稀疏结构（八叉树）只存表面附近那一层。</p>
+
+<p>它的主场是 CT / MRI（数据本来就是一层层切片）、体积云、Minecraft 那种风格化渲染。</p>
+
+<p><strong>体素怎么转成表面？</strong>用 <strong>Marching Cubes（移动立方体）</strong>：把相邻的 2 × 2 × 2 = 8 个格子角拿出来看，每个角要么在里面、要么在外面，一共 2<sup>8</sup> = 256 种组合。预先做一张 256 项的表，查一下就知道这 8 个角之间该生成哪几个三角形，把它们拼到表面上。所有小格扫一遍，体素数据就变成了一张三角网格，可以交给渲染管线。</p>
+
+<h3>11.7.3 隐式曲面与 SDF（补充）</h3>
+
+<p>隐式曲面不存点也不存面，存的是一个函数 <var>f</var>(<var>x</var>, <var>y</var>, <var>z</var>)，表面就是满足 <var>f</var> = 0 的那些点。最简单的是球：<var>f</var> = <var>x</var>² + <var>y</var>² + <var>z</var>² − <var>r</var>²。</p>
+
+<p>其中特别好用的一类是 <strong>SDF（Signed Distance Function，有符号距离场）</strong>：<var>f</var>(<var>p</var>) 直接等于「点 <var>p</var> 到表面的距离」，内部为负，外部为正。比如半径 2 的球：<var>f</var>(<var>p</var>) = |<var>p</var>| − 2。原点的值是 −2（在内部，离表面 2）；点 (3, 0, 0) 的值是 +1（在外部，离表面 1）。</p>
+
+<p>SDF 的好处是「运算即几何」：</p>
+
+<div class="mathblock">
+  <span class="mathlabel">SDF 的并、交、差：直接对两个函数值做 min / max</span>
+  <math display="block">
+    <mtable columnalign="left" rowspacing="5pt">
+      <mtr><mtd><msub><mi>f</mi><mrow><mi>A</mi><mo>∪</mo><mi>B</mi></mrow></msub><mo>=</mo><mi>min</mi><mo>(</mo><msub><mi>f</mi><mi>A</mi></msub><mo>,</mo><msub><mi>f</mi><mi>B</mi></msub><mo>)</mo></mtd></mtr>
+      <mtr><mtd><msub><mi>f</mi><mrow><mi>A</mi><mo>∩</mo><mi>B</mi></mrow></msub><mo>=</mo><mi>max</mi><mo>(</mo><msub><mi>f</mi><mi>A</mi></msub><mo>,</mo><msub><mi>f</mi><mi>B</mi></msub><mo>)</mo></mtd></mtr>
+      <mtr><mtd><msub><mi>f</mi><mrow><mi>A</mi><mo>−</mo><mi>B</mi></mrow></msub><mo>=</mo><mi>max</mi><mo>(</mo><msub><mi>f</mi><mi>A</mi></msub><mo>,</mo><mo>−</mo><msub><mi>f</mi><mi>B</mi></msub><mo>)</mo></mtd></mtr>
+    </mtable>
+  </math>
+</div>
+
+<p>为什么差集是 max(<var>f</var><sub>A</sub>, −<var>f</var><sub>B</sub>)？把 B 里外翻过来：−<var>f</var><sub>B</sub> 在 B 内部为正（表示「这里是被挖掉的正区域」）。要在 A 里（<var>f</var><sub>A</sub> &lt; 0）且不在 B 里（−<var>f</var><sub>B</sub> &lt; 0），两个都小于 0 才在结果内部——两个数取较大者小于 0，等价于两个都小于 0。并集取 min 同理：只要有一个小于 0 就在内部。这和 CSG 的「或、且、且非」是一回事。</p>
+
+<details class="deep">
+  <summary>选读：光滑并集（让两个形状像水滴一样融合）</summary>
+  <p>普通的并集用 min，接缝处是硬的。把 min 换成一个光滑版本：</p>
+  <div class="mathblock">
+    <math display="block">
+      <msub><mi>f</mi><mrow><mi>smooth</mi></mrow></msub><mo>=</mo><mo>−</mo><mfrac><mn>1</mn><mi>k</mi></mfrac><mi>ln</mi><mo>(</mo><msup><mi>e</mi><mrow><mo>−</mo><mi>k</mi><msub><mi>f</mi><mi>A</mi></msub></mrow></msup><mo>+</mo><msup><mi>e</mi><mrow><mo>−</mo><mi>k</mi><msub><mi>f</mi><mi>B</mi></msub></mrow></msup><mo>)</mo>
+    </math>
+  </div>
+  <p>k 越大越接近硬并集，k 越小接缝越圆滑。两个形状会像水滴一样融为一体，CSG 做不到这种效果。</p>
+</details>
+
+<p><strong>SDF 怎么画？</strong>靠<strong>光线步进 ray marching</strong>。沿第 10 课的光线 <var>P</var>(<var>t</var>) = <var>O</var> + <var>tD</var> 往前走，每走一步先算一下 <var>f</var>(<var>P</var>)：它是「从当前位置到表面至少还有多远」，所以这一步走这个距离，一定不会穿过去。离表面远就大步走，近了就小步走；当 <var>f</var> 小于一个很小的 ε，就算碰到表面；<var>f</var> 一直大于 0 走到最大距离，就是打空。几行代码就能画出很漂亮的图。</p>
+
+<p>CSG 和 SDF 是亲戚：都是「用运算组合基本体」。区别是 CSG 存树、SDF 存函数；CSG 只回答「在不在」，SDF 还能回答「离表面多远」。</p>
+
+<h3>11.7.4 五种表示放在一起（同一个茶壶）</h3>
+
+<table>
+  <thead><tr><th>表示</th><th>存什么</th><th>大小量级</th><th>能直接画吗</th><th>能造吗</th><th>典型用途</th></tr></thead>
+  <tbody>
+    <tr><td>三角网格</td><td>顶点 + 三角形索引</td><td>几千面 ～ 几 MB</td><td>直接画</td><td>不能（不精确）</td><td>游戏、动画、VR</td></tr>
+    <tr><td>CSG</td><td>基本体素 + 布尔树</td><td>几百字节</td><td>要转网格</td><td>半能（要转）</td><td>参数化设计</td></tr>
+    <tr><td>B-Rep</td><td>面 / 边 / 顶点 + 邻接</td><td>几 KB</td><td>要三角化</td><td>能（精确）</td><td>CAD、CAM、CAE</td></tr>
+    <tr><td>点云</td><td>点坐标（可带颜色）</td><td>百万点 ～ 几十 MB</td><td>只能显示点</td><td>不能</td><td>扫描、测量</td></tr>
+    <tr><td>体素</td><td>三维数组</td><td>十几 MB ～ 几 GB</td><td>要转表面</td><td>不能</td><td>医学、体积渲染</td></tr>
+  </tbody>
+</table>
+
+<p>五种表示各管一段，考题就爱问「该用哪个」。想要画得快 → 网格；想要改参数就换形状 → CSG；想要查邻居、做倒角、出刀路 → B-Rep；想要从现实里扫进来 → 点云；想要做三维图像处理 → 体素。</p>
+
+<h2>11.8 拿到一个 OBJ 之后（上）：读进来，算出每个角的法向</h2>
+
+<p><strong>一句话：读文件是把三张表和面表装进内存；算法向是先算每张三角面的叉积，再把同一个顶点周围所有面的叉积加起来、最后归一化。</strong></p>
+
+<h3>11.8.1 先把三个空间立牌子</h3>
+
+<p>从这一节起，我们真的动手把一个 <code>.obj</code> 变成渲染器里能用的数据。第 7 课的教训是：不说清「这个数在哪个空间」，公式一定读不懂。接下来会同时碰到三个空间：</p>
+
+<table>
+  <thead><tr><th>空间</th><th>里面的数长什么样</th><th>哪一步用它</th></tr></thead>
+  <tbody>
+    <tr><td><strong>模型空间</strong> object space</td><td>就是 OBJ 文件里 <code>v</code> 那三列的数</td><td>11.8 算面法向、顶点法向</td></tr>
+    <tr><td><strong>相机空间</strong> eye space</td><td>相机在原点、朝 −z 看，所以前方的点 <var>z</var><sub>e</sub> &lt; 0；取正的深度 <var>z</var> = −<var>z</var><sub>e</sub> &gt; 0</td><td>11.9 的深度 <var>z</var></td></tr>
+    <tr><td><strong>屏幕像素空间</strong> screen space</td><td>左上角原点、x 向右、y 向下，单位是像素</td><td>11.9 求重心坐标 <var>λ</var></td></tr>
+  </tbody>
+</table>
+
+<p>一句话记住分工：<strong>法向在模型空间算好，权重在屏幕空间求，深度是相机空间的。</strong>11.9.3 的算例里三者会各出现一次，每一步都会报一次空间。</p>
+
+<h3>11.8.2 加载器：把三张表和一张面表装进内存</h3>
+
+<p>笔记 8.6.1 给出的课件加载器核心结构如下。<strong>注意 Face 里是四个数组，不是三个</strong>：课件这份加载器把颜色也单独列了一张表（<code>c</code> 指向 <code>colors</code>）。OBJ 标准里没有颜色表，很多导出器会写扩展，所以结构体先留位置；用不到时这个数组是空的。</p>
+
+<pre><code>// objLoader.h 的核心结构：一个面里存四套编号
+struct Face
+{
+    std::vector&lt;int&gt; v;   // 顶点坐标索引（查 vertices）
+    std::vector&lt;int&gt; n;   // 顶点法向索引（查 normals）
+    std::vector&lt;int&gt; c;   // 顶点颜色索引（查 colors，非标准扩展，可为空）
+    std::vector&lt;int&gt; t;   // 顶点纹理坐标索引（查 texcoords）
+};
+class Mesh
+{
+public:
+    std::vector&lt;Vec3f&gt; vertices;    // 顶点坐标列表
+    std::vector&lt;Vec3f&gt; normals;     // 法向列表
+    std::vector&lt;Vec3f&gt; colors;      // 颜色列表（扩展）
+    std::vector&lt;Vec2f&gt; texcoords;   // 纹理坐标列表
+    std::vector&lt;Face&gt; faces;        // 面列表
+};</code></pre>
+
+<p>Face 里三个数组分开存，就是 11.3.2 说的「三套编号互相独立」。解析 <code>f</code> 时要能处理四种写法，遇到 <code>//</code> 说明中间那项是空的——这是最容易写错的地方。下面这个函数把一个角（比如 <code>"1//3"</code>）拆成三个编号：</p>
+
+<pre><code>// 把 "1/2/3"、"1//3"、"1/2"、"1" 拆成三个索引；缺的项留 -1
+// 这里只做拆分，还没处理「从 1 开始」和「负数倒数」，那一步需要知道表的大小
+static void parseIndexTriple(const char* token, int&amp; vi, int&amp; ti, int&amp; ni)
+{
+    vi = -1;
+    ti = -1;
+    ni = -1;                      // -1 表示「这一项没有」
+    int* slot[3] = { &amp;vi, &amp;ti, &amp;ni };
+    int part = 0;                 // 当前在填第几项：0 位置、1 纹理、2 法向
+    bool hasDigit = false;
+    int value = 0;
+    for (const char* p = token; ; ++p)
+    {
+        if (*p &gt;= '0' &amp;&amp; *p &lt;= '9')
+        {
+            value = value * 10 + (*p - '0');
+            hasDigit = true;
+        }
+        else if (*p == '/' || *p == '\0')
+        {
+            if (hasDigit &amp;&amp; part &lt; 3) *slot[part] = value;   // 有数字才填
+            part++;
+            value = 0;
+            hasDigit = false;     // "//" 的第二个斜杠前面没有数字，这一项就保持 -1
+            if (*p == '\0' || part &gt;= 3) break;
+        }
+    }
+}</code></pre>
+
+<div class="callout pitfall">
+  <span class="tag">读 OBJ 最容易踩的四个坑</span>
+  <ol class="tight">
+    <li><strong>忘记减 1。</strong>OBJ 从 1 开始，C++ 数组从 0 开始。读进 <code>vertices[i - 1]</code>。</li>
+    <li><strong>遇到 <code>//</code> 把空项读成了 0 或上一项。</strong>上面用 <code>hasDigit</code> 保证只有真的出现数字才填；缺的项保持 −1，渲染时就知道「这份文件没有法向/纹理，要自己算或不用」。</li>
+    <li><strong>负数索引没有换算。</strong><code>f -1 -2 -3</code> 要先变成 <code>count + i</code>（表里有 8 个顶点时，−1 就是第 8 个，下标 7）。</li>
+    <li><strong>把非三角形面也当三角形读。</strong>OBJ 的 <code>f</code> 可以有四、五、六个角；本课只用三角形。遇到多边形要先用扇形或三角剖分拆开。</li>
+  </ol>
+</div>
+
+<p class="tiny">本课的互动 ① 用的就是 <code>assets/model-demo.js</code> 里的 <code>ModelCore.parseOBJ</code>：它按行识别 v/vt/vn/f/mtllib/usemtl，把四种 <code>f</code> 写法和负索引都处理了，越界会报错。打开页面，点任意顶点或三角形，右边读数就是从这份解析结果里来的。</p>
+
+<h3>11.8.3 第一步：面法向（模型空间）</h3>
+
+<p>对三角形三个角的位置 <var>v</var><sub>1</sub>、<var>v</var><sub>2</sub>、<var>v</var><sub>3</sub>（按逆时针排），面法向是两条边的叉积：</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">面法向：未归一化的叉积，长度正好等于两倍面积 2S</span>
+  <math display="block">
+    <msub><mi>n</mi><mi>f</mi></msub><mo>=</mo><mo>(</mo><msub><mi>v</mi><mn>2</mn></msub><mo>−</mo><msub><mi>v</mi><mn>1</mn></msub><mo>)</mo><mo>×</mo><mo>(</mo><msub><mi>v</mi><mn>3</mn></msub><mo>−</mo><msub><mi>v</mi><mn>1</mn></msub><mo>)</mo>
+    <mspace width="1.5em"></mspace>
+    <mo>|</mo><msub><mi>n</mi><mi>f</mi></msub><mo>|</mo><mo>=</mo><mn>2</mn><mi>S</mi>
+  </math>
+</div>
+
+<p>为什么长度是 2S？叉积的长度等于两条边长的乘积再乘夹角的正弦：|<var>n</var><sub>f</sub>| = |<var>v</var><sub>2</sub> − <var>v</var><sub>1</sub>| · |<var>v</var><sub>3</sub> − <var>v</var><sub>1</sub>| · sinθ。而底乘高除以 2 正是三角形面积：<var>S</var> = ½ · 底 · 高 = ½ · |<var>v</var><sub>2</sub> − <var>v</var><sub>1</sub>| · |<var>v</var><sub>3</sub> − <var>v</var><sub>1</sub>| · sinθ。所以 |<var>n</var><sub>f</sub>| = 2S。<strong>叉积自己已经把面积带在身上了</strong>——记住这一点，下面整节都靠它。</p>
+
+<p>方向呢？右手定则：四指从 <var>v</var><sub>2</sub> − <var>v</var><sub>1</sub> 弯向 <var>v</var><sub>3</sub> − <var>v</var><sub>1</sub>，拇指指向就是法向。所以顶点必须按逆时针排，法向才朝外（朝观察者）。</p>
+
+<h3>11.8.4 第二步：顶点法向（模型空间）</h3>
+
+<p>一个顶点 <var>v</var> 被 <var>k</var> 个三角形共用，每个三角形给出一个方向 <var>n</var><sub>f<var>j</var></sub>。课件给的公式是加权平均：</p>
+
+<div class="mathblock">
+  <span class="mathlabel">加权平均：分子是加权和，分母是权重之和</span>
+  <math display="block">
+    <msub><mi>n</mi><mi>v</mi></msub><mo>=</mo>
+    <mfrac>
+      <mrow><msub><mi>w</mi><mn>1</mn></msub><msub><mi>n</mi><mrow><mi>f</mi><mn>1</mn></mrow></msub><mo>+</mo><msub><mi>w</mi><mn>2</mn></msub><msub><mi>n</mi><mrow><mi>f</mi><mn>2</mn></mrow></msub><mo>+</mo><mo>…</mo><mo>+</mo><msub><mi>w</mi><mi>k</mi></msub><msub><mi>n</mi><mrow><mi>f</mi><mi>k</mi></mrow></msub></mrow>
+      <mrow><msub><mi>w</mi><mn>1</mn></msub><mo>+</mo><msub><mi>w</mi><mn>2</mn></msub><mo>+</mo><mo>…</mo><mo>+</mo><msub><mi>w</mi><mi>k</mi></msub></mrow>
+    </mfrac>
+  </math>
+</div>
+
+<p>看清楚：分母是<strong>权重之和</strong>，不是「结果的长度」。无论 <var>n</var><sub>f<var>j</var></sub> 有没有归一化，几个方向不同的单位向量平均出来长度都会小于 1，所以最后都要再归一化一次。工程上更省事的是直接丢掉分母，让叉积相加、最后除以向量和的长度：</p>
+
+<div class="mathblock">
+  <span class="mathlabel">工程写法：叉积直接累加，最后再除以向量和的长度</span>
+  <math display="block">
+    <msub><mi>n</mi><mi>v</mi></msub><mo>=</mo>
+    <mfrac>
+      <mrow><munder><mo>∑</mo><mi>j</mi></munder><msub><mi>w</mi><mi>j</mi></msub><msub><mi>n</mi><mrow><mi>f</mi><mi>j</mi></mrow></msub></mrow>
+      <mrow><mo>‖</mo><munder><mo>∑</mo><mi>j</mi></munder><msub><mi>w</mi><mi>j</mi></msub><msub><mi>n</mi><mrow><mi>f</mi><mi>j</mi></mrow></msub><mo>‖</mo></mrow>
+    </mfrac>
+  </math>
+</div>
+
+<p>分子是向量和，分母是<strong>这个向量和的长度</strong>（双竖线 ‖·‖ 表示取长度）。下面的代码就用这种写法：叉积直接累加，最后归一化。</p>
+
+<p>权重 <var>w</var><sub>j</sub> 怎么取？这是唯一一个容易踩的坑，把两件事对应起来就不会错：</p>
+
+<table>
+  <thead><tr><th>你手里的 <var>n</var><sub>f<var>j</var></sub> 是什么</th><th>应该取的 <var>w</var><sub>j</sub></th><th>结果等于</th><th>为什么</th></tr></thead>
+  <tbody>
+    <tr><td><strong>没归一化的叉积</strong>（长度 = 2S<sub>j</sub>）</td><td><var>w</var><sub>j</sub> = 1（直接相加）</td><td>面积加权</td><td>叉积自己已经带了面积</td></tr>
+    <tr><td>已归一化的单位向量</td><td><var>w</var><sub>j</sub> = S<sub>j</sub></td><td>面积加权</td><td>手动把面积补回去</td></tr>
+    <tr><td>已归一化的单位向量</td><td><var>w</var><sub>j</sub> = 1</td><td>均匀加权</td><td>大面小面说一样重，尖角会被磨得更圆</td></tr>
+  </tbody>
+</table>
+
+<div class="callout pitfall">
+  <span class="tag">最容易犯的错</span>
+  <p>拿「没归一化的叉积」去乘「面积权重」——那等于面积平方加权，一个大面会盖住整片，方向严重偏向它。要么「叉积直接加」，要么「单位向量乘面积」，不能两个都做。</p>
+</div>
+
+<h4>算例一：立方体的一个角（模型空间）</h4>
+
+<p>取顶点 <var>v</var><sub>0</sub> = (−1, −1, −1)，它连着 6 个三角形。按面分三组，每组两个三角形的叉积方向相同，把两个加起来：</p>
+
+<table>
+  <thead><tr><th>所在的面</th><th>该面上每个三角形的叉积</th><th>长度（= 2S）</th></tr></thead>
+  <tbody>
+    <tr><td>z = −1 那个面（朝 −z），2 个三角形</td><td>(0, 0, −4)</td><td>4</td></tr>
+    <tr><td>y = −1 那个面（朝 −y），2 个三角形</td><td>(0, −4, 0)</td><td>4</td></tr>
+    <tr><td>x = −1 那个面（朝 −x），2 个三角形</td><td>(−4, 0, 0)</td><td>4</td></tr>
+  </tbody>
+</table>
+
+<p>每个三角形的叉积长度是 4，说明每个三角形面积是 2——边长 2 的正方形面上切出来的直角三角形，面积 2 × 2 ÷ 2 = 2，对得上。每个面上有两个这样的三角形，所以每个面的贡献是 <strong>(0, 0, −8)</strong>、<strong>(0, −8, 0)</strong>、<strong>(−8, 0, 0)</strong>。三组合计：</p>
+
+<div class="step">
+  <b>(0, 0, −8) + (0, −8, 0) + (−8, 0, 0) = (−8, −8, −8)</b><br>
+  长度 = √(64 + 64 + 64) = √192 ≈ 13.856<br>
+  归一化：<b>n<sub>v0</sub> = (−8, −8, −8) ÷ 13.856 = (−0.5774, −0.5774, −0.5774)</b>
+</div>
+
+<p>这正是从原点到这个角的<strong>体对角线</strong>方向。也就是说，立方体的尖角被「磨圆」了——法向指向对角线，光照会把这个角画得像球面的一部分。<strong>这不是 bug，是平均值的效果。</strong>想要硬边，就得按面拆顶点（8 个变 24 个，每个面一套法向）——这正是 OBJ 允许「同一位置配不同法向」的原因。</p>
+
+<p class="tiny">对一下互动 ①：算例一用的是笔记 8.6.7 演示立方体，该角在三张相邻面上都是对角线端点，所以连 6 个三角形。课件 Crate1 文件的对角线切法不同，v2 = (−1, −1, −1) 只连 4 个三角形，面积加权法向算出来是 (−0.8165, −0.4082, −0.4082)，并不是体对角线；点互动 ① 的 v2 就能看到。规律不变：连几个面、每个面多大，都会影响平均方向。</p>
+
+<h4>算例二：两个面积不同的三角形（课件原题）</h4>
+
+<p>顶点 <var>v</var> 连着两个三角形：<var>f</var><sub>1</sub> 面积 0.5（叉积 (0, 0, 1)），<var>f</var><sub>2</sub> 面积 2.0（叉积 (4, 0, 0)）。用两种做法求 <var>n</var><sub>v</sub>：</p>
+
+<div class="step">
+  <b>做法 A：叉积直接相加（面积加权）。</b><br>
+  (0, 0, 1) + (4, 0, 0) = (4, 0, 1)，长度 = √(16 + 0 + 1) = √17 ≈ 4.1231<br>
+  n<sub>v</sub> = (4, 0, 1) ÷ 4.1231 = <b>(0.9701, 0, 0.2425)</b> ≈ (0.970, 0, 0.243)<br>
+  大面 f₂ 的叉积长 4，小面 f₁ 只有 1，所以结果明显偏向 f₂ 的 (1, 0, 0)。
+</div>
+
+<div class="step">
+  <b>做法 B：先归一化再加（均匀权重）。</b><br>
+  (0, 0, 1) ÷ 1 = (0, 0, 1)；(4, 0, 0) ÷ 4 = (1, 0, 0)<br>
+  相加 = (1, 0, 1)，归一化 = (1, 0, 1) ÷ √2 = <b>(0.7071, 0, 0.7071)</b> ≈ (0.707, 0, 0.707)<br>
+  两个面各说一半，方向正好在中间 45°。
+</div>
+
+<p>两个结果的方向差多少？用点积求夹角：cosθ = (0.9701, 0, 0.2425) · (0.7071, 0, 0.7071) = 0.9701 × 0.7071 + 0.2425 × 0.7071 = 0.8575。θ = arccos(0.8575) ≈ <strong>31.0°</strong>。灯光下这是两种完全不同的明暗。所以「权重取什么」不是细节。</p>
+
+<p class="tiny">补充：笔记 8.9 自测第 7 题用叉积 (0, 0, 2) 和 (0, 2, 0)，两个面积相同（叉积长度都是 2，面积 1），所以两种做法给出同一个方向 (0, 0.7071, 0.7071)——正好反证：只有面积不同的时候两种做法才会分家。</p>
+
+<h3>11.8.5 把这三件事写成代码</h3>
+
+<pre><code>// 1) 面法向：未归一化叉积，长度 = 2S
+Vec3 faceNormal(Vec3 a, Vec3 b, Vec3 c)
+{
+    return cross(b - a, c - a);
+}
+
+// 2) 顶点法向：所有相邻三角面的叉积直接相加，最后归一化（= 面积加权）
+std::vector&lt;Vec3&gt; computeVertexNormals(const Mesh&amp; mesh)
+{
+    std::vector&lt;Vec3&gt; acc(mesh.vertices.size(), Vec3{0, 0, 0});
+    for (const Face&amp; f : mesh.faces)
+    {
+        if (f.v.size() != 3) continue;              // 本课只处理三角形
+        Vec3 n = faceNormal(mesh.vertices[f.v[0]],
+                            mesh.vertices[f.v[1]],
+                            mesh.vertices[f.v[2]]);
+        for (int idx : f.v) acc[idx] = acc[idx] + n; // 每个角都累加同一份叉积
+    }
+    std::vector&lt;Vec3&gt; out;
+    out.reserve(acc.size());
+    for (const Vec3&amp; n : acc) out.push_back(normalize(n));
+    return out;
+}</code></pre>
+
+<p><strong>注意两个细节。</strong>第一，如果 <code>mesh.normals</code> 里已经有 <code>vn</code>（文件自带法向），就直接用文件里的，不要覆盖——那可能是美术刻意做的硬边或平滑组。第二，如果文件没有 <code>vn</code>（比如课件那份 Crate1），才调用上面的函数。上面的 <code>acc[idx]</code> 用<strong>位置编号</strong>做下标，算出来的是「共享位置」的平滑法向；如果你想让立方体保持硬边，就要在加载时按「位置 + 法向」拆开顶点，让每个面的四个角各算各的。</p>
+
+<p><strong>怎么知道自己的网格是好的？</strong>拿欧拉公式和逐边检查当体检表：</p>
+
+<pre><code>// 网格体检：数 V / E / F、欧拉数，以及每条无向边被谁用了
+struct MeshReport { int V, E, F, euler; int boundaryEdges, nonManifoldEdges, inconsistentEdges; };
+
+MeshReport inspect(const Mesh&amp; mesh)
+{
+    MeshReport r{ (int)mesh.vertices.size(), 0, (int)mesh.faces.size(), 0, 0, 0, 0 };
+    std::map&lt;std::pair&lt;int,int&gt;, std::pair&lt;int,int&gt;&gt; edges; // 键：小的在前；值：(次数, 有向差)
+    for (const Face&amp; f : mesh.faces)
+    {
+        if (f.v.size() != 3) continue;
+        for (int k = 0; k &lt; 3; ++k)
+        {
+            int a = f.v[k], b = f.v[(k + 1) % 3];
+            auto key = std::make_pair(std::min(a, b), std::max(a, b));
+            auto&amp; e = edges[key];
+            e.first += 1;                     // 这条无向边被几个面用
+            e.second += (a &lt; b ? 1 : -1);     // 两个面绕向相反，正负抵消为 0
+        }
+    }
+    r.E = (int)edges.size();
+    r.euler = r.V - r.E + r.F;
+    for (const auto&amp; kv : edges)
+    {
+        int count = kv.second.first, balance = kv.second.second;
+        if (count == 1) r.boundaryEdges++;                 // 只被一个面用：破洞或边界
+        else if (count == 2 &amp;&amp; balance != 0) r.inconsistentEdges++; // 两个面绕向相同：法向一正一反
+        else if (count &gt; 2) r.nonManifoldEdges++;          // 三个以上面共用：非流形
+    }
+    return r;
+}</code></pre>
+
+<p>对课件那份 Crate1 跑一遍，读数是：V = 8、E = 18、F = 12、欧拉数 2、边界边 0、非流形边 0、绕序冲突 0——<strong>水密</strong>。你可以故意改坏一行 <code>f</code> 来验证体检器管用。比如把 <code>f 8/1 6/3 5/4</code> 改成 <code>f 8/1 7/3 5/4</code>，再跑一遍：新出现一条重复边（7–8 被三个面使用，<code>nonManifoldEdges = 1</code>，方向还不一致，所以 <code>inconsistentEdges = 1</code>）；另外三条边 4–5、5–7、4–6 只剩一个面用（<code>boundaryEdges = 3</code>）；总边数 E 从 18 变成 19，欧拉数变成 8 − 19 + 12 = <strong>1</strong>。读数里只要有一项不是 0，就说明索引有错——这就是笔记说的「欧拉数变了说明拓扑坏了」在程序里的样子。</p>
+
+<h2>11.9 拿到一个 OBJ 之后（下）：把法向插到每个像素上</h2>
+
+<p><strong>一句话：一个三角形只有三个顶点法向，但屏幕上它要盖住成千上万个像素。每个像素的法向 = 三个顶点法向的加权平均，权重用重心坐标，但必须做透视校正（除以 z），最后再归一化。</strong></p>
+
+<h3>11.9.1 为什么不能直接拿三个顶点法向去光照</h3>
+
+<p>第 8 课讲了三种明暗处理：Flat 每个面算一次光照，整片一个颜色，有马赫带；Gouraud 在顶点算亮度再插值，高光会丢；Phong 在<strong>每个像素</strong>插值法向、逐像素算光照。这一节做的就是 Phong 的第一步：<strong>求每个像素的法向</strong>。</p>
+
+<p>三角形只有三个顶点法向 <var>n</var><sub>A</sub>、<var>n</var><sub>B</sub>、<var>n</var><sub>C</sub>。像素 P 在三角形内部，它自己的法向怎么来？答案和第 7 课的重心坐标是同一件事：<strong>P 离哪个角近，就多像哪个角的法向。</strong></p>
+
+<h3>11.9.2 第一步：重心坐标（屏幕像素空间）</h3>
+
+<p>像素 <var>P</var> 在三角形里的位置，可以用三个顶点各占多少比例来描述：</p>
+
+<div class="mathblock">
+  <span class="mathlabel">重心坐标：三个权重非负、加起来等于 1</span>
+  <math display="block">
+    <mi>P</mi><mo>=</mo><msub><mi>λ</mi><mi>A</mi></msub><mi>A</mi><mo>+</mo><msub><mi>λ</mi><mi>B</mi></msub><mi>B</mi><mo>+</mo><msub><mi>λ</mi><mi>C</mi></msub><mi>C</mi>
+    <mspace width="1.2em"></mspace><mo>,</mo><mspace width=".8em"></mspace>
+    <msub><mi>λ</mi><mi>A</mi></msub><mo>+</mo><msub><mi>λ</mi><mi>B</mi></msub><mo>+</mo><msub><mi>λ</mi><mi>C</mi></msub><mo>=</mo><mn>1</mn>
+  </math>
+</div>
+
+<p>三个 <var>λ</var> 怎么算？还是用边函数。设三角形的三个顶点投影到屏幕上之后是 <var>A</var><sub>img</sub>、<var>B</var><sub>img</sub>、<var>C</var><sub>img</sub>，则：</p>
+
+<div class="mathblock">
+  <span class="mathlabel">用边函数求三个权重（分母就是整个三角形的两倍面积 2S）</span>
+  <math display="block">
+    <mtable columnalign="center" rowspacing="6pt">
+      <mtr><mtd><msub><mi>λ</mi><mi>A</mi></msub><mo>=</mo><mfrac><mrow><msub><mi>E</mi><mrow><mi>B</mi><mi>C</mi></mrow></msub><mo>(</mo><mi>P</mi><mo>)</mo></mrow><mrow><msub><mi>E</mi><mrow><mi>B</mi><mi>C</mi></mrow></msub><mo>(</mo><msub><mi>A</mi><mtext>img</mtext></msub><mo>)</mo></mrow></mfrac>
+        <mspace width="1.2em"/><mo>,</mo><mspace width="1.2em"/>
+        <msub><mi>λ</mi><mi>B</mi></msub><mo>=</mo><mfrac><mrow><msub><mi>E</mi><mrow><mi>C</mi><mi>A</mi></mrow></msub><mo>(</mo><mi>P</mi><mo>)</mo></mrow><mrow><msub><mi>E</mi><mrow><mi>C</mi><mi>A</mi></mrow></msub><mo>(</mo><msub><mi>B</mi><mtext>img</mtext></msub><mo>)</mo></mrow></mfrac></mtd></mtr>
+      <mtr><mtd><msub><mi>λ</mi><mi>C</mi></msub><mo>=</mo><mn>1</mn><mo>−</mo><msub><mi>λ</mi><mi>A</mi></msub><mo>−</mo><msub><mi>λ</mi><mi>B</mi></msub></mtd></mtr>
+    </mtable>
+  </math>
+</div>
+
+<p>这里 <var>E</var><sub>BC</sub>(<var>P</var>) = (<var>C</var> − <var>B</var>) × (<var>P</var> − <var>B</var>) 是第 7 课的边函数（二维里叉积只剩一个 z 分量）。分子是把 P 代进去，分母是把对角顶点代进去。这一套第 7 课已经推过，这里直接拿来用——只是这次 <var>λ</var> 不是用来判「在不在三角形里」，而是用来当<strong>权重</strong>。</p>
+
+<div class="plain">
+  <span class="tag">λ 就是「离三个角各有多近」</span>
+  <p>一个像素正好在 A 点：<var>λ</var><sub>A</sub> = 1，另外两个是 0，它的法向就是 <var>n</var><sub>A</sub>。在 BC 边的中点：<var>λ</var><sub>A</sub> = 0，<var>λ</var><sub>B</sub> = <var>λ</var><sub>C</sub> = 0.5，法向是 B 和 C 的一半一半。在三角形正中心（重心）：三个都是 1/3。<strong>λ 是在屏幕像素空间算的，和三维深度无关。</strong></p>
+</div>
+
+<h3>11.9.3 第二步：为什么必须除以 z</h3>
+
+<p>拿到 <var>λ</var> 之后，最自然的做法是直接加权：</p>
+
+<div class="mathblock">
+  <span class="mathlabel">看起来对、其实错的写法（这是屏幕空间线性插值）</span>
+  <math display="block">
+    <msub><mi>n</mi><mi>P</mi></msub><mo>=</mo><msub><mi>λ</mi><mi>A</mi></msub><msub><mi>n</mi><mi>A</mi></msub><mo>+</mo><msub><mi>λ</mi><mi>B</mi></msub><msub><mi>n</mi><mi>B</mi></msub><mo>+</mo><msub><mi>λ</mi><mi>C</mi></msub><msub><mi>n</mi><mi>C</mi></msub>
+  </math>
+</div>
+
+<div class="plain">
+  <span class="tag">像在拍一张透视照片</span>
+  <p>三角形在屏幕上是「投影」出来的，投影会让远处的部分变小。想象一条从你脚下伸向远方的地砖路：近处的砖在屏幕上很大，远处的砖挤成一条细线。屏幕上一半的位置，其实并不对应三维里一半的路程。所以<strong>屏幕上等距的两个点，对应的三维位置一个远一个近。</strong></p>
+</div>
+
+<p>第 7 课已经推过：屏幕上线性的是 <strong>1/z</strong>，不是 z，也不是直接按 <var>λ</var> 混出来的三维属性。正确的两步是：</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">先求像素的深度：屏幕空间的 λ 对 1/z 是线性的</span>
+  <math display="block">
+    <mfrac><mn>1</mn><msub><mi>z</mi><mi>P</mi></msub></mfrac>
+    <mo>=</mo>
+    <mfrac><msub><mi>λ</mi><mi>A</mi></msub><msub><mi>z</mi><mi>A</mi></msub></mfrac><mo>+</mo><mfrac><msub><mi>λ</mi><mi>B</mi></msub><msub><mi>z</mi><mi>B</mi></msub></mfrac><mo>+</mo><mfrac><msub><mi>λ</mi><mi>C</mi></msub><msub><mi>z</mi><mi>C</mi></msub></mfrac>
+    <mspace width="1.2em"/><mo>⇒</mo><mspace width="1.2em"/>
+    <msub><mi>z</mi><mi>P</mi></msub><mo>=</mo>
+    <mfrac><mn>1</mn><mrow><mfrac><msub><mi>λ</mi><mi>A</mi></msub><msub><mi>z</mi><mi>A</mi></msub></mfrac><mo>+</mo><mfrac><msub><mi>λ</mi><mi>B</mi></msub><msub><mi>z</mi><mi>B</mi></msub></mfrac><mo>+</mo><mfrac><msub><mi>λ</mi><mi>C</mi></msub><msub><mi>z</mi><mi>C</mi></msub></mfrac></mrow></mfrac>
+  </math>
+</div>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">再插法向：每个顶点的法向先除以自己的深度，按 λ 相加，最后乘回 zP 并归一化</span>
+  <math display="block">
+    <mtable columnalign="left" rowspacing="4pt">
+      <mtr><mtd><msub><mi>n</mi><mi>P</mi></msub><mo>=</mo><msub><mi>z</mi><mi>P</mi></msub><mo>(</mo>
+        <mfrac><mrow><msub><mi>λ</mi><mi>A</mi></msub><msub><mi>n</mi><mi>A</mi></msub></mrow><msub><mi>z</mi><mi>A</mi></msub></mfrac><mo>+</mo>
+        <mfrac><mrow><msub><mi>λ</mi><mi>B</mi></msub><msub><mi>n</mi><mi>B</mi></msub></mrow><msub><mi>z</mi><mi>B</mi></msub></mfrac></mtd></mtr>
+      <mtr><mtd><mspace width="3.4em"/><mo>+</mo>
+        <mfrac><mrow><msub><mi>λ</mi><mi>C</mi></msub><msub><mi>n</mi><mi>C</mi></msub></mrow><msub><mi>z</mi><mi>C</mi></msub></mfrac>
+      <mo>)</mo></mtd></mtr>
+    </mtable>
+  </math>
+</div>
+<p class="tiny" style="text-align:center;margin-top:-8px">算完再归一化成单位向量</p>
+
+<p>记忆方法：把每个属性都看成「属性 ÷ z」，它在屏幕空间是线性的；插完以后再乘回 <var>z</var><sub>P</sub>。分子分母都乘 1/<var>z</var>，所以叫透视校正。</p>
+
+<p class="tiny"><strong>和课件记号的对应：</strong>课件里写的是 <var>z</var><sub>world</sub>（世界坐标的 z），用的是 <var>A</var><sub>world</sub>、<var>B</var><sub>world</sub>、<var>C</var><sub>world</sub>。这和我们这里的 <var>z</var><sub>e</sub> 是两套记号，指的是同一件事——参与透视除法的那个深度。本课统一用相机空间的 <var>z</var><sub>e</sub> 取正（<var>z</var> = |<var>z</var><sub>e</sub>|），理由在第 7 课：透视除法除的是 <var>w</var> = −<var>z</var><sub>e</sub>，真正决定「远近」的是 <var>z</var><sub>e</sub>，而世界坐标的 z 在相机旋转过之后并不等于深度。考试如果按课件写 <var>z</var><sub>world</sub>，只要说明「它指透视除法用的深度」就不会扣分。</p>
+
+<p>现在三个空间都到齐了：<strong><var>λ</var> 是屏幕空间的，<var>z</var> 是相机空间的，<var>n</var> 是模型空间的</strong>——这就是 11.8.1 那张表说的「跨空间」的那一步。归一化也不能省：加权混合出来的向量长度一般不是 1，而第 8 课的 Phong 公式要求法向是单位向量。</p>
+
+<h3>11.9.4 算例三：把三步连起来算一遍（模型空间 / 屏幕空间 / 相机空间）</h3>
+
+<p>已知（先报空间）：</p>
+
+<ul class="tight">
+  <li>三个角投影到<strong>屏幕像素空间</strong>：<var>A</var> = (0, 0)、<var>B</var> = (4, 0)、<var>C</var> = (0, 2)。</li>
+  <li>要算的像素 <var>P</var> = (1, 0.5)。</li>
+  <li>三个顶点在<strong>相机空间</strong>的深度（取正）：<var>z</var><sub>A</sub> = 10、<var>z</var><sub>B</sub> = 20、<var>z</var><sub>C</sub> = 40。</li>
+  <li>三个顶点在<strong>模型空间</strong>的法向：<var>n</var><sub>A</sub> = (0, 0, 1)、<var>n</var><sub>B</sub> = (1, 0, 0)、<var>n</var><sub>C</sub> = (0, 1, 0)。</li>
+</ul>
+
+<div class="step">
+  <b>第 ① 步：重心坐标（屏幕像素空间）。</b><br>
+  AB 沿 x 轴长 4，AC 沿 y 轴长 2，所以三角形两倍面积 2S = 4 × 2 = 8。<br>
+  边 BC 从 B(4, 0) 到 C(0, 2)：E<sub>BC</sub>(P) = (C−B) × (P−B) = (−4, 2) × (−3, 0.5) = (−4)(0.5) − (2)(−3) = −2 + 6 = 4。E<sub>BC</sub>(A) = (−4, 2) × (−4, 0) = (−4)(0) − (2)(−4) = 8。所以 <b>λ<sub>A</sub> = 4 ÷ 8 = 0.5</b>。<br>
+  边 CA 从 C(0, 2) 到 A(0, 0)：E<sub>CA</sub>(P) = (A−C) × (P−C) = (0, −2) × (1, −1.5) = (0)(−1.5) − (−2)(1) = 2。E<sub>CA</sub>(B) = (0, −2) × (4, −2) = (0)(−2) − (−2)(4) = 8。所以 <b>λ<sub>B</sub> = 2 ÷ 8 = 0.25</b>。<br>
+  <b>λ<sub>C</sub> = 1 − 0.5 − 0.25 = 0.25</b>。<br>
+  验算：0.5·A + 0.25·B + 0.25·C = (0, 0)·0.5 + (4, 0)·0.25 + (0, 2)·0.25 = (1, 0.5) = P ✓
+</div>
+
+<div class="step">
+  <b>第 ② 步：深度（相机空间）。</b><br>
+  1/z<sub>P</sub> = 0.5/10 + 0.25/20 + 0.25/40 = 0.05 + 0.0125 + 0.00625 = <b>0.06875</b><br>
+  z<sub>P</sub> = 1 ÷ 0.06875 = <b>14.5455</b><br>
+  检查量级：z 在 10 到 40 之间，插出来的 14.55 靠近 10 那一端——因为 A 权重最大（0.5）而且最近，合理。
+</div>
+
+<div class="step">
+  <b>第 ③ 步：法向（模型空间的 n、屏幕空间的 λ、相机空间的 z 一起用）。</b><br>
+  先算括号里：<br>
+  0.5·(0, 0, 1)/10 = (0, 0, 0.05)<br>
+  0.25·(1, 0, 0)/20 = (0.0125, 0, 0)<br>
+  0.25·(0, 1, 0)/40 = (0, 0.00625, 0)<br>
+  相加 = (0.0125, 0.00625, 0.05)<br>
+  乘回 z<sub>P</sub> = 14.5455：<b>n<sub>P</sub>（归一化前） = (0.1818, 0.0909, 0.7273)</b><br>
+  长度 = √(0.0331 + 0.0083 + 0.5290) = √0.5704 ≈ 0.7553<br>
+  归一化：<b>n<sub>P</sub> = (0.1818, 0.0909, 0.7273) ÷ 0.7553 = (0.2407, 0.1204, 0.9631)</b>
+</div>
+
+<div class="step">
+  <b>对照实验：省掉第 ② 步，直接按 λ 相加。</b><br>
+  0.5·(0, 0, 1) + 0.25·(1, 0, 0) + 0.25·(0, 1, 0) = (0.25, 0.25, 0.5)<br>
+  长度 = √(0.0625 + 0.0625 + 0.25) = √0.375 ≈ 0.6124<br>
+  归一化：<b>(0.4082, 0.4082, 0.8165)</b><br>
+  两个单位法向的点积 = 0.2407 × 0.4082 + 0.1204 × 0.4082 + 0.9631 × 0.8165 = 0.0983 + 0.0491 + 0.7863 = 0.9338，夹角 = arccos(0.9338) ≈ <b>21°</b>。足够让光照的明暗明显不同。
+</div>
+
+<div class="callout pitfall">
+  <span class="tag">这个算例的三个易错点</span>
+  <ol class="tight">
+    <li><strong>把 λ 和深度混在一起。</strong>λ 在屏幕空间算，z 是相机空间的正深度。若把 z 当成负的（−10、−20、−40）代入，1/z<sub>P</sub> 会变成负数，z<sub>P</sub> 也是负的，最后归一化方向虽然会「负负得正」，但中途的数值全反了，极易在代码里写错判断。</li>
+    <li><strong>算完 (0.1818, 0.0909, 0.7273) 忘了归一化。</strong>它不是单位向量（长度 0.755），拿去算 Phong 的 cos 项会偏小。</li>
+    <li><strong>以为透视校正只在「很远」时才要紧。</strong>这个例子里 A、B、C 的深度只差 4 倍，法向就已经偏了 21°。渲染器里所有颜色、法向、纹理坐标的插值都必须透视校正，这是第 7 课和第 9 课反复强调的。</li>
+  </ol>
+</div>
+
+<h3>11.9.5 第三步：把法向画成颜色——最快的调试手段</h3>
+
+<p>程序里一个法向算得对不对，光看数字很慢。最省事的办法是<strong>把单位法向映射到 [0, 1] 当颜色</strong>：</p>
+
+<div class="mathblock">
+  <span class="mathlabel">法向映射成颜色：−1 变 0，+1 变 1</span>
+  <math display="block">
+    <mtable columnalign="left" rowspacing="4pt">
+      <mtr><mtd><mi>c</mi><mo>=</mo><mfrac><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow><mn>2</mn></mfrac></mtd></mtr>
+      <mtr><mtd><mo>⇒</mo><mspace width=".6em"/><mi>r</mi><mo>=</mo><mfrac><mrow><msub><mi>n</mi><mi>x</mi></msub><mo>+</mo><mn>1</mn></mrow><mn>2</mn></mfrac><mo>,</mo><mspace width=".6em"/>
+        <mi>g</mi><mo>=</mo><mfrac><mrow><msub><mi>n</mi><mi>y</mi></msub><mo>+</mo><mn>1</mn></mrow><mn>2</mn></mfrac><mo>,</mo><mspace width=".6em"/>
+        <mi>b</mi><mo>=</mo><mfrac><mrow><msub><mi>n</mi><mi>z</mi></msub><mo>+</mo><mn>1</mn></mrow><mn>2</mn></mfrac></mtd></mtr>
+    </mtable>
+  </math>
+</div>
+
+<p>于是 +z 朝你时是浅蓝 (128, 128, 255)，+x 浅红 (255, 128, 128)，+y 浅绿 (128, 255, 128)。拿 11.9.4 算出来的 <var>n</var><sub>P</sub> = (0.2407, 0.1204, 0.9631) 代入：</p>
+
+<div class="step">
+  r = (0.2407 + 1)/2 × 255 = 158.2 → <b>158</b><br>
+  g = (0.1204 + 1)/2 × 255 = 142.9 → <b>143</b><br>
+  b = (0.9631 + 1)/2 × 255 = 250.3 → <b>250</b><br>
+  颜色 (158, 143, 250)，偏蓝——说明它大部分朝 +z，和 n<sub>P,z</sub> = 0.96 对得上。
+</div>
+
+<p>三个顶点法向映射出来分别是 <var>n</var><sub>A</sub> → (128, 128, 255)、<var>n</var><sub>B</sub> → (255, 128, 128)、<var>n</var><sub>C</sub> → (128, 255, 128)。下面这个互动把整个三角形每个像素都算了一遍，你可以切换三种做法，亲眼看它们的差别：</p>
+
+<div class="demo stack">
+  <canvas id="norm-canvas" width="520" height="360"></canvas>
+  <div class="controls">
+    <label>切换插值方式
+      <select id="norm-mode">
+        <option value="correct">逐像素透视校正（Phong 的正确做法）</option>
+        <option value="naive">直接按 λ 插值（省掉了 ÷z）</option>
+        <option value="flat">逐面 flat（整个三角形一个颜色）</option>
+      </select>
+    </label>
+    <p class="tiny" style="margin:8px 0 0">三角形三个顶点：A(0,0) 法向朝 +z、B(4,0) 法向朝 +x、C(0,2) 法向朝 +y；深度分别是 10、20、40。白圈橙点是像素 P(1, 0.5)。画布颜色 = 该像素法向映射的 (n+1)/2。</p>
+    <pre class="readout" id="norm-readout"></pre>
+  </div>
+</div>
+
+<p>把下拉框从「逐像素透视校正」切到「直接按 λ 插值」，你会看到三角形中部的颜色发生可见变化；切到「逐面 flat」，整片变成一个颜色。这就是 21° 偏差在屏幕上的样子。</p>
+
+<h3>11.9.6 连回整条管线：模型数据到底喂给了谁</h3>
+
+<p>这一课标题叫「模型表示」，但它最终要接回前十课。把一条 OBJ 里的数据从头到尾追踪一遍，每个字段都有归宿：</p>
+
+<table>
+  <thead><tr><th>OBJ / 模型里的数据</th><th>经过哪一步</th><th>喂给了谁</th></tr></thead>
+  <tbody>
+    <tr><td><code>v</code> 顶点坐标（模型空间）</td><td>第 2 课建模变换 M 变到世界空间；第 3 课取景 V；第 4 课投影 P</td><td>顶点缓冲里的 <code>position</code>；逐顶点处理，可以并行</td></tr>
+    <tr><td>面表 <code>f</code> 的绕序（逆时针）</td><td>叉积定法向方向；屏幕空间的有向面积定正背面</td><td>第 7 课背面剔除；也决定面法向朝里还是朝外</td></tr>
+    <tr><td>面法向 <var>n</var><sub>f</sub>（叉积算）</td><td>不归一化时长度 = 2S，用来做面积加权</td><td>顶点法向的原料；Flat 着色直接用它</td></tr>
+    <tr><td>顶点法向 <var>n</var><sub>v</sub>（或 <code>vn</code>）</td><td>第 2 课：有非均匀缩放时要乘逆转置矩阵 (M⁻¹)ᵀ；第 8 课：插值后归一化</td><td>Phong 光照公式里的 <var>n</var>；阴影、高光都靠它</td></tr>
+    <tr><td><code>vt</code> 纹理坐标</td><td>和法向一样做透视校正插值（第 9 课）</td><td>查纹理、双线性、mipmap；阴影贴图不靠它，靠灯光空间投影</td></tr>
+    <tr><td><code>usemtl</code> 材质名 + <code>.mtl</code></td><td>每个面记下材质编号；纹理路径读进颜色表</td><td>第 8 课的 <var>k</var><sub>a</sub>、<var>k</var><sub>d</sub>、<var>k</var><sub>s</sub>、<var>n</var><sub>s</sub>；第 9 课的贴图</td></tr>
+    <tr><td>整张三角网格</td><td>第 10 课：每个三角形做 Möller–Trumbore 求交；包围盒建 BVH</td><td>光线追踪的求交与阴影光线</td></tr>
+    <tr><td>网格的「封闭、水密」</td><td>阴影体（第 9 课）需要封闭轮廓才能挤出体积；CSG/SDF 需要判内外</td><td>阴影、布尔运算、3D 打印</td></tr>
+  </tbody>
+</table>
+
+<div class="callout key">
+  <span class="tag">PBL 落地：自写管线的顶点缓冲怎么组织</span>
+  <p>《迷你三维展厅》红线是三维管线全自写，OpenGL 只做窗口、键鼠、二维投影和像素输出。所以你的加载器读完 OBJ 后，应该自己整理成下面这种「按角拆开」的顶点数组，再送进第 2～9 课写的函数：</p>
+</div>
+
+<pre><code>// 给光栅化管线的顶点：一个角 = 位置 + 法向 + 纹理坐标（已解引用成真实数值）
+struct Vertex
+{
+    Vec3 position;   // 模型空间坐标（v 表查出来的）
+    Vec3 normal;     // 模型空间单位法向（vn 表或自己算的）
+    Vec2 uv;         // 纹理坐标（vt 表查出来的）
+};
+
+// 把 Face 的索引表变成连续的三角形列表：每个角取它自己的 v / n / t
+std::vector&lt;Vertex&gt; buildVertexBuffer(const Mesh&amp; mesh, const std::vector&lt;Vec3&gt;&amp; computedNormals)
+{
+    std::vector&lt;Vertex&gt; out;
+    for (const Face&amp; f : mesh.faces)
+    {
+        if (f.v.size() != 3) continue;
+        for (int k = 0; k &lt; 3; ++k)
+        {
+            Vertex vtx;
+            vtx.position = mesh.vertices[f.v[k]];
+            vtx.normal   = (f.n.empty() || f.n[k] &lt; 0) ? computedNormals[f.v[k]]
+                                                        : mesh.normals[f.n[k]];
+            vtx.uv       = (f.t.empty() || f.t[k] &lt; 0) ? Vec2{0, 0} : mesh.texcoords[f.t[k]];
+            out.push_back(vtx);
+        }
+    }
+    return out;
+}</code></pre>
+
+<p>之后每一帧：对 <code>Vertex</code> 做 M 变换和 V、P 投影 → 裁剪 → 光栅化得到屏幕上的三角形和像素的重心坐标 → 透视校正插值出每个像素的 <code>normal</code> 和 <code>uv</code> → 归一化法向 → 用第 8 课 Phong 算颜色 → 用第 9 课纹理和 shadow map 查遮挡 → 深度测试后写帧缓冲。一条 OBJ 就这样变成展厅里的一件展品。</p>
+
+<div class="callout pitfall">
+  <span class="tag">这一节最常见的四个坑（考试和写代码都会踩）</span>
+  <ol class="tight">
+    <li><strong>直接按 λ 插法向。</strong>省掉 ÷z 会偏。上面的例子里偏 21°。</li>
+    <li><strong>插值完不归一化。</strong>混合出来的向量长度不再是 1；Phong 的 <var>n</var>·<var>l</var> 会偏小、高光位置也会偏。</li>
+    <li><strong>把文件自带的 <code>vn</code> 覆盖掉。</strong>文件已经有法向就尊重它，只有没有时才自己算。</li>
+    <li><strong>非均匀缩放后还拿原来的法向。</strong>法向不能直接乘模型矩阵 M，要乘 (M⁻¹)ᵀ（第 2 课、第 8 课）。模型空间算好的法向要经过这一步才进世界空间的光照。</li>
+  </ol>
+</div>
+
+<h2>11.10 笔记原题逐题精讲（原题 10 道）</h2>
+
+<p><strong>一句话：这 10 道就是笔记第 8 章 8.9 节的自测题。先自己动笔，再展开答案。它们覆盖了这一课所有会被考到的点，其中 7 道在 11.14 还有互动版自测；另外 3 道（顶点数估算、OBJ 的 f 怎么读、叉积直接相加）请直接用这里的展开答案自检。</strong></p>
+
+<p class="tiny">原题在笔记 PDF 第 119 页，答案是附录 C.8（PDF 第 184–185 页）。每题先给「题眼」（看到什么词想到什么），再给完整解法；中文题和英文关键词都写上，方便英文试卷直接作答。</p>
+
+<div class="example">
+  <p class="eq"><span class="qid">原题 1</span> 一个封闭三角网格有 1000 个面，顶点数大约是多少？为什么是这个数？<br><span class="tiny">EN — A closed triangle mesh has 1000 faces. Roughly how many vertices, and why?</span></p>
+  <details class="deep"><summary>题眼：封闭三角网格的两条计数关系 → 展开答案</summary>
+    <p>设面数 F = 1000。封闭三角网格每条边被 2 个面共用：2E = 3F → E = 3F/2 = 1500。代入欧拉公式 V − E + F = 2 → V = 2 + E − F = 2 + 1500 − 1000 = <strong>502</strong>。一般地 V = F/2 + 2。</p>
+    <p>反过来也常用：知道顶点数能估面数（兔子 V = 72,027 → F ≈ 144,046 ✓）。</p>
+  </details>
+</div>
+
+<div class="example">
+  <p class="eq"><span class="qid">原题 2</span> 解释 OBJ 中 <code>f 1/2/1 2/4/1 3/1/1</code> 的每一个数字，并说明为什么第 1、3 个角可以共用同一个法向编号。</p>
+  <details class="deep"><summary>题眼：每个角三项各查一张表，三套编号互相独立 → 展开答案</summary>
+    <p>每个角写「位置/纹理/法向」三项，分别查 v、vt、vn 三张表：</p>
+    <ul class="tight">
+      <li>第 1 个角 <code>1/2/1</code>：位置是第 1 个顶点，纹理是第 2 个纹理坐标，法向是第 1 个法向；</li>
+      <li>第 2 个角 <code>2/4/1</code>：位置 2，纹理 4，法向 1；</li>
+      <li>第 3 个角 <code>3/1/1</code>：位置 3，纹理 1，法向 1。</li>
+    </ul>
+    <p>第 1 个和第 3 个角的<strong>位置编号不同</strong>（1 和 3），但它们的<strong>法向编号相同</strong>（都是 1）——法向编号描述的是「这个角朝向哪」，只要这两个角在模型上指向同一个方向（例如同一个平面），就可以共用一个法向。这正是 OBJ 把位置和法向分成两张表的意义。</p>
+  </details>
+</div>
+
+<div class="example">
+  <p class="eq"><span class="qid">原题 3</span> 立方体用 OBJ 存：<code>v</code> 有几行？如果把 8 个顶点按「每个面一套」拆开，<code>v</code> 会变成几行？为什么？</p>
+  <details class="deep"><summary>题眼：几何上的位置数 vs 渲染时的「位置 + 法向」数 → 展开答案</summary>
+    <p>立方体只有 8 个几何位置，所以 <code>v</code> 只有 <strong>8 行</strong>。但每个位置在 3 个不同的面上，法向完全不同；要让立方体看起来棱角分明（硬边），同一个位置在每个面上必须作为不同的「位置 + 法向」出现，于是 6 个面 × 4 个角 = <strong>24 份</strong>。</p>
+    <p>若按三角形逐个数是 12 × 3 = 36 个角，但同一面内 2 个三角形法向相同，可以合并成 4 个顶点，所以是 24 不是 36。这也是 OBJ 允许「同一位置配不同法向」的原因。</p>
+  </details>
+</div>
+
+<div class="example">
+  <p class="eq"><span class="qid">原题 4</span> S 是半径 2 的球，B 是 |x|, |y|, |z| ≤ 1 的盒子。P(0, 0, 1.5) 与 Q(0, 0, 0.5) 各属于 S − B 还是 S ∩ B？</p>
+  <details class="deep"><summary>题眼：差集 = 在 A 里 且 不在 B 里；交集 = 两个都在 → 展开答案</summary>
+    <p>S：x² + y² + z² ≤ 4；B：|x|, |y|, |z| ≤ 1。</p>
+    <p>P(0, 0, 1.5)：0 + 0 + 2.25 = 2.25 ≤ 4 → 在 S 里；|z| = 1.5 &gt; 1 → 不在 B 里。所以 <strong>P ∈ S − B</strong>。</p>
+    <p>Q(0, 0, 0.5)：0.25 ≤ 4 → 在 S 里；|z| = 0.5 ≤ 1 → 在 B 里。所以 <strong>Q ∈ S ∩ B</strong>，不属于 S − B。</p>
+  </details>
+</div>
+
+<div class="example">
+  <p class="eq"><span class="qid">原题 5</span> 一个立方体被 8 个顶点描述，V − E + F 是多少？如果少了一条边的索引（索引数据有个洞），这个值会变成多少？</p>
+  <details class="deep"><summary>题眼：欧拉数是一把质检尺 → 展开答案</summary>
+    <p>V = 8、E = 18、F = 12 → V − E + F = <strong>2</strong>。</p>
+    <p>若索引写错导致一条边只被一个面引用（另一个面没接上），E 减少 1 变成 17，V − E + F = 8 − 17 + 12 = <strong>3</strong>。既不是 1 也不是 2，说明拓扑坏了。这就是拿欧拉公式当质检工具的原因：3D 打印前必查。</p>
+  </details>
+</div>
+
+<div class="example">
+  <p class="eq"><span class="qid">原题 6</span> 为什么半边结构要把每条边存两次？只存一次行不行？</p>
+  <details class="deep"><summary>题眼：方向是必须存的信息 → 展开答案</summary>
+    <p>因为方向是必须存的信息。一条无向边两侧各有一个面，而「面是顺时针还是逆时针绕」要靠有向边来表达；只存一条无向边，就得另外补贴「这条边属于哪两个面、每个面里它的方向」等字段，反而更啰嗦。</p>
+    <p>劈成两条半边后，每条半边只属于一个面，<code>twin</code> 一条指针就把两侧连起来，所有邻接查询都是 O(1)。（封闭曲面的边恰好被 2 个面共用，不是 3 个。）</p>
+  </details>
+</div>
+
+<div class="example">
+  <p class="eq"><span class="qid">原题 7</span> 顶点 v 连着两个三角形，叉积分别是 (0, 0, 2) 与 (0, 2, 0)。分别用「叉积直接相加」和「先归一化再加」求 n<sub>v</sub>，并说明哪个更接近「面积加权」。</p>
+  <details class="deep"><summary>题眼：叉积长度已经带了面积 → 展开答案</summary>
+    <p><strong>直接相加：</strong>(0, 0, 2) + (0, 2, 0) = (0, 2, 2)，长度 2√2 ≈ 2.828，归一化得 <strong>(0, 0.7071, 0.7071)</strong>。</p>
+    <p><strong>先归一化：</strong>(0, 0, 1) + (0, 1, 0) = (0, 1, 1)，归一化同样得 <strong>(0, 0.7071, 0.7071)</strong>。</p>
+    <p>这道题两个三角形面积相同（叉积长度都是 2，面积都是 1），所以两种做法结果一样——正好说明：只有面积不等时才会分家（正文算例二：面积 0.5 与 2.0，结果差 31.0°）。<strong>「叉积直接相加」才是面积加权</strong>，因为叉积长度就是 2S。</p>
+  </details>
+</div>
+
+<div class="example">
+  <p class="eq"><span class="qid">原题 8</span> 某像素的 λ = (0.2, 0.3, 0.5)，三个顶点深度 10、20、40，法向 (0, 0, 1)、(1, 0, 0)、(0, 1, 0)。求 z<sub>P</sub> 与透视校正后的 n<sub>P</sub>，并与「直接按 λ 相加」比较。</p>
+  <details class="deep"><summary>题眼：λ → 1/z → n/z → 乘回 z → 归一化 → 展开答案</summary>
+    <p><strong>① 像素深度：</strong>1/z<sub>P</sub> = 0.2/10 + 0.3/20 + 0.5/40 = 0.02 + 0.015 + 0.0125 = 0.0475 → <strong>z<sub>P</sub> = 21.0526</strong>。</p>
+    <p><strong>② 括号里的加权和：</strong>0.2·(0, 0, 1)/10 + 0.3·(1, 0, 0)/20 + 0.5·(0, 1, 0)/40 = (0.015, 0.0125, 0.02)。</p>
+    <p><strong>③ 乘回 z<sub>P</sub>：</strong>21.0526 × (0.015, 0.0125, 0.02) = (0.3158, 0.2632, 0.4211)。长度 √(0.0997 + 0.0693 + 0.1773) = √0.3463 ≈ 0.5885，归一化得 <strong>n<sub>P</sub> ≈ (0.5367, 0.4472, 0.7155)</strong>。</p>
+    <p><strong>对照：</strong>直接按 λ 相加 = 0.2·(0, 0, 1) + 0.3·(1, 0, 0) + 0.5·(0, 1, 0) = (0.3, 0.5, 0.2)，长度 √0.38 ≈ 0.6164，归一化 (0.4867, 0.8111, 0.3244)。</p>
+    <p><strong>比较：</strong>两个单位向量的点积 = 0.5367 × 0.4867 + 0.4472 × 0.8111 + 0.7155 × 0.3244 = 0.2612 + 0.3627 + 0.2321 = 0.8560，夹角 arccos(0.8560) ≈ <strong>31°</strong>。深度从 10 到 40 拉开了 4 倍，透视校正不能省。</p>
+  </details>
+</div>
+
+<div class="example">
+  <p class="eq"><span class="qid">原题 9</span> 以下哪种表示最适合「给一个零件的每条边倒 2 mm 的圆角」？为什么？</p>
+  <details class="deep"><summary>题眼：倒圆角要「精确的面」+「边的邻接」 → 展开答案</summary>
+    <p><strong>B-Rep。</strong>倒圆角要沿着每条边生成一张新的圆柱或样条面，并且把它与相邻的面精确缝起来（重算交线、重建邻接）。只有 B-Rep 存了「这条边属于哪两个面」和面的精确方程，才能做这件事。</p>
+    <p>网格也能「看起来有圆角」（用很多小三角形逼近），但那是加面，不是真圆角，改回去就丢了；CSG 里倒角要专门做成一个体素再减，不是每条边都能自动处理；点云没有面和边。</p>
+  </details>
+</div>
+
+<div class="example">
+  <p class="eq"><span class="qid">原题 10</span> 以下哪一项<strong>不是</strong>三角网格表示的优点？<br>A. 能精确表示曲面　　B. 图形硬件原生支持　　C. 三角形内插值方便　　D. 格式通用、能表达丰富细节</p>
+  <details class="deep"><summary>题眼：「不是优点」——反向选择题 → 展开答案</summary>
+    <p>选 <strong>A</strong>。三角网格只能用平面片逼近曲面：半径 10 的球用 32 段逼近，矢高误差还有 10(1 − cos(π/32)) ≈ 0.048，永远不会精确（11.2.4）。</p>
+    <p>B、C、D 都是它的真实优点：显卡的顶点处理和光栅化就是为三角形设计的；三角形一定是平面、一定凸，重心坐标能插颜色/法向/纹理；OBJ/PLY/STL/FBX/glTF 都能互转，加密就能出细节。要精确表示曲面，得用 B-Rep、NURBS 或隐式曲面。</p>
+  </details>
+</div>
+
+<h2>11.11 本课小结：一页纸带走</h2>
+
+<div class="callout summary">
+  <span class="tag">十句话</span>
+  <ol class="tight">
+    <li><strong>表示 = 数据 + 允许的操作。</strong>选表示等于选「能做什么」：网格能画、CSG 能改、B-Rep 能造、点云能测、体素能做三维图像运算。口诀：画用网格，想用 CSG，造用 B-Rep，测用点云。</li>
+    <li><strong>三角网格 = 三个集合 V、E、F</strong>，面只存编号不存坐标。索引让兔子顶点数从约 43 万降到 7.2 万，连索引一起内存约省一半（约 5.2 MB → 2.6 MB）。</li>
+    <li><strong>封闭三角网格 2E = 3F、V − E + F = 2</strong>，平均每顶点 3F/V ≈ 6 个面。欧拉数 2 是封闭、1 是带边界、3 以上是拓扑坏了。这几个数是验收模型用的。</li>
+    <li><strong>OBJ 有 v / vt / vn 三张表</strong>，<code>f</code> 的每个角写「位置/纹理/法向」，三套编号互相独立，<code>//</code> 表示中间省略，编号从 1 开始（PLY 从 0）。<code>mtllib</code>/<code>usemtl</code> 指向 <code>.mtl</code> 材质库。同一位置可以配不同法向——这是硬边的实现方式（立方体 8 个位置拆成 24 套）。</li>
+    <li><strong>CSG = 基本体素 + 布尔 + 变换</strong>，存的是一棵表达式树，不存顶点。判内外靠从叶子往上套「或、且、且非」：<var>p</var> ∈ A ∪ B 当且仅当在 A 或 B；<var>p</var> ∈ A − B 当且仅当在 A 且不在 B。坑是边界点会被算两次（共面副本、z-fighting），要留 ε 或规定半开区间。它不能直接画，要先转网格。</li>
+    <li><strong>B-Rep = 精确的面 + 邻接。</strong>半边结构把每条边劈成两条有向半边（课件记作 <var>e</var><sub>i,1</sub>、<var>e</var><sub>i,2</sub>），五个字段 origin / twin / face / next / prev；<code>twin</code> 一跳就到对面，所有局部邻接查询 O(1)。</li>
+    <li><strong>点云没有拓扑</strong>（不能直接光照，要重建或拟合法向）；<strong>体素是三维数组</strong>（1024³ 一字节就是约 1 GB，1 bit 也要 128 MB；转表面用 Marching Cubes 查 256 项表）；<strong>SDF 用函数描述形状</strong>（min/max 做并/交/差，光线步进渲染，还能做光滑并集）。</li>
+    <li><strong>顶点法向 = 相邻面叉积的加权平均。</strong>叉积本身长度 = 2S，所以「未归一化叉积直接相加」已经等于面积加权；想用均匀权重必须先把叉积归一化。绝不能拿未归一化叉积再乘面积。平均法向会把立方体的尖角磨圆（指向体对角线 ±0.5774）。</li>
+    <li><strong>法向插值三步：</strong>屏幕空间重心坐标 <var>λ</var> → 透视校正 1/<var>z</var><sub>P</sub> = Σ<var>λ</var><sub>i</sub>/<var>z</var><sub>i</sub> → <var>n</var><sub>P</sub> = <var>z</var><sub>P</sub> Σ<var>λ</var><sub>i</sub><var>n</var><sub>i</sub>/<var>z</var><sub>i</sub>，最后归一化。省掉 1/z 会偏（算例三偏 21°，自测第 8 题偏 31°）。</li>
+    <li><strong>法向映射成颜色 c = (n + 1)/2</strong> 是检查法向最快的手段：+z 浅蓝、+x 浅红、+y 浅绿。算出来是 (158, 143, 250) 说明它大部分朝 +z。</li>
+  </ol>
+</div>
+
+<h2>11.12 考点速查表</h2>
+
+<p class="tiny">左列是英文试卷里常见的问法（只帮你认题），右列是中文答题要点——考场上理解题意后，用自己的中文话把这几点答出来即可。</p>
+
+<table>
+  <thead><tr><th>题目问什么（英文问法）</th><th>答题要点（中文，答出这些点即可）</th></tr></thead>
+  <tbody>
+    <tr><td>Why do we need different model representations?</td><td>用途不同：可视化要快（三角网格）、设计要参数化（CSG）、制造要精确（B-Rep）、获取要直接（点云）、三维图像处理要格点（体素）。表示 = 数据 + 允许的操作，选表示就是选能做什么。</td></tr>
+    <tr><td>What are the three sets of a triangle mesh?</td><td>三个集合：顶点 V、边 E、面 F。面里存的是指向共享顶点表的<strong>索引</strong>（编号），不是坐标，所以共享顶点只存一份。</td></tr>
+    <tr><td>Relations between V, E, F of a closed triangle mesh?</td><td>封闭三角网格：2E = 3F（每条边被两个面共用）；欧拉公式 V − E + F = 2；平均每顶点连 3F/V ≈ 6 个面；由两式得 V = F/2 + 2。带边界的曲面（像一张纸）欧拉数为 1；不是 1 也不是 2 说明拓扑坏了。</td></tr>
+    <tr><td>What does <code>f 1/1/1 2/2/2 3/3/1</code> mean?</td><td>三个角，每个角写「位置/纹理/法向」。第 1 个角：位置 1、纹理 1、法向 1；第 2 个角：位置 2、纹理 2、法向 2；第 3 个角：位置 3、纹理 3、法向 1。第 1、3 个角共用同一个法向编号 1。索引从 1 开始，三套编号互相独立，<code>//</code> 表示中间纹理省略，负数索引从表末尾倒数。</td></tr>
+    <tr><td>Can one position have different normals?</td><td>能，而且要做硬边就必须能。立方体只有 8 个几何位置，但每个面要自己的法向，按「位置 + 法向」拆开是 6 个面 × 4 个角 = 24 套，棱才保持尖。OBJ 允许同一个 v 编号配不同的 vn 编号。</td></tr>
+    <tr><td>What does CSG store and how to test a point?</td><td>CSG 存的是一棵树：基本体素 + 布尔运算 + 变换，不存顶点。判点从叶子往上算：在 A∪B 里当且仅当在 A 或 B 里；在 A∩B 里当且仅当两个都在；在 A−B 里当且仅当在 A 且不在 B 里。边界点被算两次会产生重合面、z-fighting，要留 ε 或规定半开区间。</td></tr>
+    <tr><td>Why is B-Rep needed for manufacturing?</td><td>B-Rep 存精确的面方程（平面、圆柱、球、样条面）和邻接关系。走刀路、倒圆角、出工程图都需要精确的边、交点和法向；网格只是折面逼近，有矢高误差（半径 10 的球 32 段仍差约 0.048）。</td></tr>
+    <tr><td>What are the five half-edge fields and their value?</td><td>五个字段：origin（起点）、twin（反向的另一半）、face（所属面）、next（同面下一条）、prev（同面前一条）。每条无向边劈成两条有向半边，各属一个面；局部邻接查询是 O(1)：边 e 对面的面就是 <code>edges[e.twin].face</code>。课件记号里 e<sub>i,1</sub> 与 e<sub>i,2</sub> 互为 twin。</td></tr>
+    <tr><td>Point cloud vs mesh? Voxel to surface?</td><td>点云只有点：没有面、边、邻接，也没有法向，不能直接光照，要重建网格或先拟合邻域法向。体素是三维数组；转表面用 Marching Cubes，每个 2×2×2 格子看 8 个角在不在（2⁸ = 256 种组合），查一张 256 项的表生成三角形。</td></tr>
+    <tr><td>How is a vertex normal computed? Why does a cube look rounded?</td><td>把相邻三角面的<strong>未归一化叉积</strong>直接相加，最后归一化——叉积长度等于 2S，所以直接相加已经等于面积加权。立方体一个角的三组叉积相加指向体对角线（±0.5774, …），光照会把它当成光滑曲面的一部分，尖角看起来被磨圆了。想要均匀权重必须先把叉积归一化；千万不要拿未归一化叉积再乘面积。</td></tr>
+    <tr><td>Steps of normal interpolation?</td><td>三步：① 在屏幕空间求重心坐标 λ；② 透视校正求深度 1/z<sub>P</sub> = Σλ<sub>i</sub>/z<sub>i</sub>，得 z<sub>P</sub>；③ n<sub>P</sub> = z<sub>P</sub> Σλ<sub>i</sub>n<sub>i</sub>/z<sub>i</sub>，最后归一化。</td></tr>
+    <tr><td>Why divide by z during interpolation?</td><td>透视投影让远处变小。屏幕空间里线性的只有 1/z，不是 z，也不是属性本身；三维属性必须按「属性/z」插值，再乘回 z<sub>P</sub>，否则颜色、法向、高光都会偏（算例三差 21°，自测第 8 题差 31°）。</td></tr>
+    <tr><td>How to visualise normals?</td><td>把单位法向映射成颜色 c = (n + 1)/2：−1 变成 0，+1 变成 1。+z 朝你时浅蓝，+x 浅红，+y 浅绿。用来肉眼检查法向是否翻转、是否忘了归一化。</td></tr>
+    <tr><td>Which is NOT an advantage of triangle meshes?</td><td>「能精确表示曲面」不是优点——曲面只能用平面片逼近。真正的优点：显卡原生支持；三角形一定平面、一定凸，重心坐标插值方便；格式通用（OBJ/PLY/STL/FBX/glTF 能互转）；加密细分就能表达细节。</td></tr>
+    <tr><td>Which representation for filleting every edge?</td><td>B-Rep：要沿每条边生成新的圆柱或样条面，并与相邻面精确缝合，需要精确的面方程和「边两侧是谁」的邻接。网格只是多画几个三角形看起来圆，不是真圆角。</td></tr>
+  </tbody>
+</table>
+
+<h2>11.13 英文课堂 · Vocabulary</h2>
+
+<table class="vocab">
+  <thead><tr><th>English</th><th>中文</th><th>一句话定义</th></tr></thead>
+  <tbody>
+    <tr><td>model representation</td><td>模型表示</td><td>用数据描述物体形状的方式；表示 = 数据 + 允许的操作。</td></tr>
+    <tr><td>triangle mesh</td><td>三角网格</td><td>由顶点、边、三角形面组成的表面表示；显卡原生支持。</td></tr>
+    <tr><td>vertex / edge / face</td><td>顶点 / 边 / 面</td><td>网格的三个集合；面存顶点索引。</td></tr>
+    <tr><td>indexed mesh</td><td>索引网格</td><td>顶点坐标只存一份，面表里写编号，共享顶点不重复。</td></tr>
+    <tr><td>index buffer / vertex buffer</td><td>索引缓冲 / 顶点缓冲</td><td>给渲染管线的两个数组：顶点属性列表与三角形编号列表。</td></tr>
+    <tr><td>Euler's formula</td><td>欧拉公式</td><td>封闭三角网格 V − E + F = 2；带边界曲面为 1。</td></tr>
+    <tr><td>watertight / manifold</td><td>水密 / 流形</td><td>每条边恰好被两个面以相反方向共用，没有破洞、没有非流形边。</td></tr>
+    <tr><td>face normal n<sub>f</sub></td><td>面法向</td><td>n<sub>f</sub> = (v₂−v₁)×(v₃−v₁)，未归一化时长度等于 2S。</td></tr>
+    <tr><td>vertex normal n<sub>v</sub></td><td>顶点法向</td><td>相邻面法向的面积加权平均，归一化后用于平滑着色。</td></tr>
+    <tr><td>hard edge / smooth shading</td><td>硬边 / 平滑着色</td><td>硬边拆顶点给每个面单独法向；平滑着色共用一个平均法向。</td></tr>
+    <tr><td>OBJ format</td><td>OBJ 格式</td><td>文本网格格式：v/vt/vn 三张表加 f 面表，索引从 1 开始。</td></tr>
+    <tr><td>material library (.mtl)</td><td>材质库</td><td>由 mtllib 引用、usemtl 切换的材质定义文件（Ka/Kd/Ks/Ns/map_Kd）。</td></tr>
+    <tr><td>PLY format</td><td>PLY 格式</td><td>表头声明顶点属性；属性挂在顶点上，索引从 0 开始，支持多边形面。</td></tr>
+    <tr><td>level of detail (LOD)</td><td>细节层次</td><td>按距离使用不同面数的简化模型；边折叠每次减 1 顶点、3 边、2 面。</td></tr>
+    <tr><td>edge collapse</td><td>边折叠</td><td>把一条边两端合并成一点来简化网格：V−1、E−3、F−2。</td></tr>
+    <tr><td>sagitta</td><td>矢高</td><td>多边形边离圆弧最远的距离 r(1−cos(π/n))，网格逼近误差的度量。</td></tr>
+    <tr><td>CSG (constructive solid geometry)</td><td>构造实体几何</td><td>用基本体素与并/交/差布尔运算组成的表达式树描述实体。</td></tr>
+    <tr><td>primitive</td><td>基本体素 / 基本几何体</td><td>CSG 的叶子：球、圆柱、盒子等带参数的基本形状。</td></tr>
+    <tr><td>boolean operation</td><td>布尔运算</td><td>并 ∪、交 ∩、差 −、补 ¬；判点用或、且、且非。</td></tr>
+    <tr><td>B-Rep (boundary representation)</td><td>边界表示</td><td>用精确的面、边、顶点及邻接关系表示实体边界；CAD 用。</td></tr>
+    <tr><td>half-edge structure</td><td>半边结构</td><td>每条无向边劈成两条反向半边，记 origin/twin/face/next/prev。</td></tr>
+    <tr><td>point cloud</td><td>点云</td><td>只有 (x,y,z) 的点集合，没有拓扑，不能直接光照。</td></tr>
+    <tr><td>voxel</td><td>体素</td><td>三维格子，三维版像素；1024³ 字节数组约 1 GB。</td></tr>
+    <tr><td>Marching Cubes</td><td>移动立方体</td><td>把体素转成三角网格的算法，每个 2×2×2 格子查 256 项表。</td></tr>
+    <tr><td>implicit surface / SDF</td><td>隐式曲面 / 有符号距离场</td><td>函数 f(p)=0 定义表面；SDF 给到表面的有符号距离，内部为负。</td></tr>
+    <tr><td>ray marching</td><td>光线步进</td><td>沿光线每步前进 f(p) 的距离，用来渲染 SDF。</td></tr>
+    <tr><td>perspective-correct interpolation</td><td>透视校正插值</td><td>属性除以 z 插值再乘回 z<sub>P</sub>；1/z 在屏幕空间线性。</td></tr>
+    <tr><td>normal mapping to colour</td><td>法向映射成颜色</td><td>c=(n+1)/2，用于肉眼检查法向。</td></tr>
+  </tbody>
+</table>
+
+<h2>11.14 自测 · 18 题（点选项即判）</h2>
+
+<p class="tiny">第 1–7 题是笔记第 8 章 10 道原题里的 7 道（原题 3、4、5、6、8、9、10）；另外 3 道原题（顶点数估算、OBJ 的 f 怎么读、叉积直接相加）已在 11.10 用「先想再展开」的方式逐题精讲，这里不重复。第 8–14 题补充 PLY、点云、体素、SDF、绕序、透视深度和 PBL 场景；第 15–18 题补材质库、Marching Cubes、边折叠与法向颜色。点一下就知道对错。</p>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q1</span> 立方体用 OBJ 存有 8 行 <code>v</code>；如果按「每个面一套顶点」拆开（为了硬边），<code>v</code> 会变成几行？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">24 行，因为 6 个面 × 4 个角，每个面上的位置需要各自的法向</button>
+    <button class="opt" data-correct="0">12 行，因为 12 个三角形</button>
+    <button class="opt" data-correct="0">36 行，因为 12 个三角形 × 3 个角</button>
+    <button class="opt" data-correct="0">仍然是 8 行，法向存在 <code>vn</code> 里就够了</button>
+  </div>
+  <div class="fb">几何上只有 8 个位置；但硬边要求每个面用自己的法向，所以同一个位置在三个面上要出现三次：6 × 4 = 24 套「位置 + 法向」。按三角形逐个数是 36 个角，但同一面内两个三角形法向相同，可合并为 4 个顶点。OBJ 里其实不必真的复制 24 行 v——只要 vn 写多个法向、f 里配不同 vn 即可；复制是对「位置+属性」这张渲染顶点表的说法。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q2</span> 一个立方体被 8 个顶点描述，V − E + F 是多少？如果索引写错导致某条边只被一个面引用，它变成多少？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">2；仍然是 2</button>
+    <button class="opt" data-correct="0">2；变成 1</button>
+    <button class="opt" data-correct="0">1；变成 2</button>
+    <button class="opt" data-correct="1">2；变成 3</button>
+  </div>
+  <div class="fb">V = 8、E = 18、F = 12 → 8 − 18 + 12 = 2。少一条边后 E = 17，8 − 17 + 12 = 3，既不是 1 也不是 2，说明拓扑坏了。欧拉公式是质检工具。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q3</span> 关于半边结构，下列说法正确的是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">每条无向边劈成两条反向半边，各属于一个面；五个字段是 origin、twin、face、next、prev，查对面是 O(1)</button>
+    <button class="opt" data-correct="0">每条无向边只存一次，所以半边结构比普通边表省一半空间</button>
+    <button class="opt" data-correct="0">半边就是三角形的三条边，一个面存三条</button>
+    <button class="opt" data-correct="0">twin 指向同一个面的下一条边</button>
+  </div>
+  <div class="fb">半边把有向边存下来，每条属于一个面；next/prev 是同面内沿环走一圈的邻居，twin 是反向的另一半。查对面：<code>edges[e.twin].face</code>，O(1)。它是用更多字段换来了快速邻接查询。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q4</span> 像素 λ = (0.2, 0.3, 0.5)，顶点深度 10、20、40，法向 (0,0,1)、(1,0,0)、(0,1,0)。透视校正后的 z<sub>P</sub> 和 n<sub>P</sub> 是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">z<sub>P</sub> = 21.0526，n<sub>P</sub> = (0.3158, 0.2632, 0.4211)</button>
+    <button class="opt" data-correct="1">z<sub>P</sub> = 21.0526，n<sub>P</sub> ≈ (0.5367, 0.4472, 0.7155)</button>
+    <button class="opt" data-correct="0">z<sub>P</sub> = 23.3333，n<sub>P</sub> = (0.4867, 0.8111, 0.3244)</button>
+    <button class="opt" data-correct="0">z<sub>P</sub> = 21.0526，n<sub>P</sub> ≈ (0.4867, 0.8111, 0.3244)</button>
+  </div>
+  <div class="fb">1/z<sub>P</sub> = 0.02 + 0.015 + 0.0125 = 0.0475 → z<sub>P</sub> = 21.0526。乘回 z<sub>P</sub> 得 (0.3158, 0.2632, 0.4211) 是归一化前的向量，长度约 0.5885，归一化 ≈ (0.5367, 0.4472, 0.7155)。(0.4867, 0.8111, 0.3244) 是直接按 λ 相加的错误结果，差约 31°。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q5</span> 要给一个零件的每条边倒 2 mm 的精确圆角，最适合的表示是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">三角网格，多细分一点就行</button>
+    <button class="opt" data-correct="0">点云，最贴近真实</button>
+    <button class="opt" data-correct="1">B-Rep，因为它存了精确的面方程和「这条边属于哪两个面」的邻接，能沿边生成新面并精确缝合</button>
+    <button class="opt" data-correct="0">体素，格子越小越精确</button>
+  </div>
+  <div class="fb">倒圆角要沿每条边生成新的圆柱或样条面并与相邻面精确缝合，只有 B-Rep 同时有精确面方程和边–面邻接。网格只是用更多三角形「看起来圆」，不是真圆角。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q6</span> 以下哪一项<strong>不是</strong>三角网格表示的优点？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">能精确表示曲面</button>
+    <button class="opt" data-correct="0">图形硬件原生支持</button>
+    <button class="opt" data-correct="0">三角形内插值方便（一定是平面、一定凸）</button>
+    <button class="opt" data-correct="0">格式通用、能表达丰富细节</button>
+  </div>
+  <div class="fb">曲面只能用平面片逼近：半径 10 的球用 32 段，矢高误差仍约 0.048。要精确表示曲面得用 B-Rep、NURBS 或隐式曲面。其余三项都是网格的真实优点。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q7</span> CSG 中 R = (S ∪ C) − B，S 为半径 2 的球，B 为 |x|,|y|,|z| ≤ 1 的盒子。P(0, 0, 1.5) 和 Q(0, 0, 0.5) 分别属于？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">P ∈ S ∩ B，Q ∈ S − B</button>
+    <button class="opt" data-correct="1">P ∈ S − B，Q ∈ S ∩ B</button>
+    <button class="opt" data-correct="0">两者都在 S − B</button>
+    <button class="opt" data-correct="0">两者都不在 S 里</button>
+  </div>
+  <div class="fb">P：0²+0²+1.5² = 2.25 ≤ 4 在球内，但 |z| = 1.5 &gt; 1 不在盒内 → S − B。Q：0.5² = 0.25 ≤ 4 在球内，且 |z| = 0.5 ≤ 1 在盒内 → S ∩ B。差集要求「在 A 里且不在 B 里」。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q8</span> 关于 PLY 文件，下列说法正确的是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">索引从 1 开始，和 OBJ 一样</button>
+    <button class="opt" data-correct="0">PLY 不能存颜色，只能存坐标和面</button>
+    <button class="opt" data-correct="1">表头声明顶点属性；属性直接挂在顶点上，索引从 0 开始，面用「先个数、后索引」的列表存储，天然支持多边形</button>
+    <button class="opt" data-correct="0">PLY 的面只能是三角形</button>
+  </div>
+  <div class="fb">PLY 表头用 element/property 声明每个顶点有哪些属性（如 x y z red green blue），索引从 0 开始；property list uchar int vertex_indices 表示每个面先读一个角数、再读那么多索引，所以支持四边形、五边形。扫描数据几乎都是 PLY。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q9</span> 点云不能直接做 Phong 光照，最根本的原因是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">点云的点数太多，内存放不下</button>
+    <button class="opt" data-correct="1">点云只有位置，没有面、边和拓扑，也没有法向；光照需要法向，得先从邻域拟合或重建成网格</button>
+    <button class="opt" data-correct="0">点云没有颜色</button>
+    <button class="opt" data-correct="0">点云只能用光线追踪渲染</button>
+  </div>
+  <div class="fb">光照要法向 n，孤立点没有「朝哪」的概念。点云可带颜色，问题不在颜色；内存也不是根本原因。用途是测量、配准、重建，渲染前通常要拟合法向或重建网格。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q10</span> 分辨率为 1024³ 的体素网格，每格存 1 字节，需要多少内存？如果每格只存 1 bit 呢？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">约 16.7 MB；约 2.1 MB</button>
+    <button class="opt" data-correct="0">约 1.07 MB；约 128 KB</button>
+    <button class="opt" data-correct="0">约 16.7 GB；约 2.1 GB</button>
+    <button class="opt" data-correct="1">约 1.07 GB；约 128 MB</button>
+  </div>
+  <div class="fb">1024³ = 1,073,741,824 个格子。1 字节/格 = 1.07 GB；1 bit/格 = 1,073,741,824 ÷ 8 ≈ 134,217,728 字节 = 128 MB。256³ × 1 字节才是约 16.7 MB。所以体素只适合较粗糙的形状或用八叉树稀疏存储。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q11</span> 关于 SDF（有符号距离场）的并集和差集，正确的是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">并集取 max，差集取 min</button>
+    <button class="opt" data-correct="1">并集 f = min(f<sub>A</sub>, f<sub>B</sub>)，差集 f = max(f<sub>A</sub>, −f<sub>B</sub>)；内部为负，渲染用光线步进每次前进 f(p)</button>
+    <button class="opt" data-correct="0">SDF 和 CSG 完全一样，只回答在不在，不能回答离表面多远</button>
+    <button class="opt" data-correct="0">SDF 必须转成体素才能计算并集</button>
+  </div>
+  <div class="fb">内部为负、外部为正。并集只要有一个在内部就算：取 min，任一为负结果就为负。差集要求在 A 内且不在 B 内：−f<sub>B</sub> 在 B 内为正，取 max 让两个都为负才进内部。SDF 比 CSG 多回答了「离表面多远」，所以能光线步进，也能用光滑 min 做水滴融合。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q12</span> 在一个封闭三角网格的顶点 v 处，所有相邻三角面的<strong>未归一化叉积</strong>之和为 (0, 0, 0)，最可能说明什么？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">网格一定水密，可以放心渲染</button>
+    <button class="opt" data-correct="0">面积加权公式错了，应该改用均匀权重</button>
+    <button class="opt" data-correct="1">相邻面绕向不一致，法向互相抵消（例如有的面顶点顺序写反了）；应当检查每条边两侧的绕序</button>
+    <button class="opt" data-correct="0">v 处法向是 (0, 0, 1)，只是没归一化</button>
+  </div>
+  <div class="fb">相邻面若都按一致的外向绕序，它们的叉积大致指向同一侧，和不会为零。和为零说明有面的顶点顺序写反，法向一正一负抵消了。这不是权重问题，换均匀权重一样会抵消；应检查绕序一致性（<code>inspect</code> 里的 inconsistentEdges）。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q13</span> 屏幕空间重心坐标 λ = (0.5, 0.25, 0.25)，三个顶点深度 z = (10, 20, 40)。像素的透视校正深度 z<sub>P</sub> 约为？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">18.75（直接按 λ 加权）</button>
+    <button class="opt" data-correct="1">14.5455</button>
+    <button class="opt" data-correct="0">23.3333</button>
+    <button class="opt" data-correct="0">0.06875</button>
+  </div>
+  <div class="fb">1/z<sub>P</sub> = 0.5/10 + 0.25/20 + 0.25/40 = 0.05 + 0.0125 + 0.00625 = 0.06875 → z<sub>P</sub> = 1/0.06875 = 14.5455。直接加权 0.5×10 + 0.25×20 + 0.25×40 = 18.75 是错的；0.06875 是 1/z<sub>P</sub>，不是深度。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q14</span> 《迷你三维展厅》要读入三个 OBJ 展品交给自写管线。下面哪种顶点缓冲的组织方式最合适？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">只把 <code>v</code> 坐标读进顶点数组，法向和纹理坐标等用到时再回头查文件</button>
+    <button class="opt" data-correct="0">把文件里的 8 个顶点原样交给管线，每个三角形内部再按顶点编号猜法向</button>
+    <button class="opt" data-correct="0">先对 OBJ 调用 OpenGL 的显示列表让它自动转换</button>
+    <button class="opt" data-correct="1">按 <code>f</code> 的每个角展开成连续三角形列表：每个角按自己的索引从 v、vt、vn 取值；没有 vn 时用相邻面叉积直接相加再归一化补上，vt 缺失时给默认值</button>
+  </div>
+  <div class="fb">OBJ 的三套索引各自独立，必须按角展开成「位置 + 法向 + 纹理坐标」的渲染顶点（同一位置在不同面可配不同法向，才能保留硬边）。文件没有 vn 时用未归一化叉积直接累加再归一化；没有 vt 时给默认值。PBL 红线是三维管线全自写，不能用 OpenGL 显示列表转换。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q15</span> 关于 OBJ 的材质库，下列说法正确的是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">mtllib 引用一个 .mtl 文件，里面用 newmtl 分段定义 Ka、Kd、Ks、Ns、map_Kd 等；usemtl 把「当前材质」切换成某个名字，之后的面都用它</button>
+    <button class="opt" data-correct="0">mtllib 行直接写出每个面的 RGB 颜色，usemtl 行写高光指数</button>
+    <button class="opt" data-correct="0">材质只能有一种，整份 OBJ 只能写一次 usemtl</button>
+    <button class="opt" data-correct="0">.mtl 文件里存的是顶点坐标，.obj 文件里存的是颜色</button>
+  </div>
+  <div class="fb">OBJ 只管几何，材质写在旁边的 .mtl 里：mtllib 说明用哪个文件，文件里每个 newmtl 开一段，Ka/Kd/Ks 是第 8 课的环境/漫反射/镜面系数，Ns 是高光指数，map_Kd 指向第 9 课的漫反射贴图。usemtl 可以出现多次，让同一模型上木头和金属共存。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q16</span> 体素数据要转成三角网格交给渲染管线，常用什么算法？它的关键数字是什么？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">Möller–Trumbore；每个体素查 8 项表</button>
+    <button class="opt" data-correct="0">双线性插值；每格查 4 项表</button>
+    <button class="opt" data-correct="1">Marching Cubes；每个 2 × 2 × 2 的格子看 8 个角在不在里面，共 2⁸ = 256 种组合，查一张 256 项的表决定生成哪几个三角形</button>
+    <button class="opt" data-correct="0">DDA；沿每条边步进</button>
+  </div>
+  <div class="fb">Marching Cubes（移动立方体）：相邻 8 个格子角，每个角「在里面 / 在外面」两种状态，2⁸ = 256 种；预先做好表，查表生成三角形，把所有小格扫一遍就把体素变成了三角网格。Möller–Trumbore 是第 10 课的三角形求交，DDA 是第 6 课画线。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q17</span> 网格简化里的「边折叠 edge collapse」把一条边的两个端点合并成一个点。一次折叠后 V、E、F 分别怎么变？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">顶点 −1、边 −1、面 −1</button>
+    <button class="opt" data-correct="1">顶点 −1、边 −3、面 −2；欧拉数 V − E + F 保持不变，所以拓扑没变</button>
+    <button class="opt" data-correct="0">顶点 −2、边 −3、面 −2</button>
+    <button class="opt" data-correct="0">顶点不变，只是把两个顶点挪到一起</button>
+  </div>
+  <div class="fb">一条边的两个端点合并成一个：顶点少 1；这条边本身和挂在两个端点上的另外两条边一起消失，边少 3；挂在边两侧的两个三角形消失，面少 2。检查欧拉数：(V−1) − (E−3) + (F−2) = V − E + F，没变。兔子 144,046 面减半到 72,023 要做约 36,011 次折叠。它改的是拓扑，不是单纯挪顶点。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q18</span> 把单位法向 n 映射成颜色 c = (n + 1)/2，一个像素的颜色是 (158, 143, 250)。这个法向主要朝哪个方向？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">主要朝 +x（红色分量最大）</button>
+    <button class="opt" data-correct="0">主要朝 +y（绿色分量最大）</button>
+    <button class="opt" data-correct="0">主要朝 −z（颜色越蓝越朝 −z）</button>
+    <button class="opt" data-correct="1">主要朝 +z：蓝色分量 250/255 ≈ 0.98，反推 n<sub>z</sub> = 2 × 0.98 − 1 ≈ 0.96；正是正文算例三的 n<sub>P</sub> = (0.2408, 0.1204, 0.9631)</button>
+  </div>
+  <div class="fb">c = (n+1)/2 把 −1 映射成 0、+1 映射成 1。蓝色 250 → 250/255 ≈ 0.98 → n_z ≈ 0.96；红色 158 → 0.62 → n_x ≈ 0.24；绿色 143 → 0.56 → n_y ≈ 0.12。所以它主要朝 +z，和算例三的 n_P = (0.2408, 0.1204, 0.9631) 一致。+z 朝观察者时是浅蓝 (128, 128, 255)。</div>
+</div>
+
+<a class="next-card" href="0012-curves-surfaces.html">
+  <span class="label">下一课 · 第 12 课</span>
+  <strong>几何从哪来 · 曲线与曲面</strong>
+  <p style="margin:8px 0 0;color:var(--ink-2);font-size:15px">Bézier、B 样条、NURBS、张量积曲面与连续性：这一课讲的是三角形「从哪生成出来」的源头，也是 PBL 里自生成自由曲面的工具。</p>
+</a>
+
+<p class="footer-note">有任何一点没落地——比如「为什么 OBJ 的三种索引要分开」「为什么透视校正必须除以 z」「CSG 差集为什么是 max(f_A, −f_B)」——直接在对话里问我。下一课见。</p>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/model-demo.js"></script>
+</body>
+</html>

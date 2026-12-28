@@ -1,0 +1,1232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第 5 课 · 裁剪：投影之后、光栅化之前的一刀</title>
+<link rel="stylesheet" href="../assets/teach.css">
+</head>
+<body>
+
+<nav class="course-nav">
+  <a href="../index.html">课程主页</a>
+  <a href="0004-projection.html">上一课</a>
+  <a href="0006-rasterization.html">下一课</a>
+  <a href="../reference/glossary.html">术语表</a>
+</nav>
+
+<p class="eyebrow">第 5 课 · 管线 ③→④ · Clipping</p>
+<h1>裁剪：投影之后、光栅化之前的一刀</h1>
+<p class="subtitle">本课含笔记第 5 章全章：Cohen-Sutherland、Liang-Barsky、Sutherland-Hodgman、Weiler-Atherton、线段求交、射线法、三维视锥裁剪。读完这一页，不需要再翻 PPT 或笔记。</p>
+
+<div class="callout motivation">
+  <span class="tag">Motivation · 为什么要「白算一遍再扔掉」</span>
+  <p>一个场景可能有上百万个三角形，但屏幕只显示其中一小块。如果先光栅化再丢掉屏幕外的部分，等于<strong>花钱算了看不见的东西</strong>。裁剪就是提前把看不见的部分扔掉，只留屏幕内的。</p>
+  <p>困难的地方在于：一条线段可能一部分在内、一部分在外，你得算出它<strong>到底在多远处穿过边框</strong>——这就要解方程；而多边形被裁完可能变成好几块，甚至变成两个互不相连的环。</p>
+</div>
+
+<h2>5.1 裁剪问题与窗口</h2>
+
+<p><strong>窗口 Window</strong>：屏幕上一块矩形区域，用四个边界 <code>x_min, x_max, y_min, y_max</code> 定义（不是「窗户」，是「显示窗口」）。</p>
+
+<p><strong>裁剪 Clipping</strong>：把图形中落在窗口外的部分去掉，只保留窗口内的部分。</p>
+
+<div class="callout pitfall">
+  <span class="tag">先记住一件事：本章的 y 向上</span>
+  <p>本章按<strong>数学惯例</strong>把窗口坐标当成 <strong>y 向上</strong>（上边界是 <code>y_max</code>）；第 4 课映射到「原点在左上、y 向下」的屏幕时，会对 y 再翻一次。</p>
+  <p>读下面的九宫格编码时，先记住这一点，<strong>别把「上」当成屏幕上方</strong>。</p>
+</div>
+
+<h3>本章统一用的算例（后面所有算法都用它）</h3>
+
+<div class="formula"><pre class="mat">窗口：x_min = 200,  x_max = 600,  y_min = 150,  y_max = 350
+线段：P1(28.0, 315.0)  →  P2(695.0, 49.0)
+
+预期结果：P1′ = (200, 246.4)  →  P2′ = (441.7, 150)</pre></div>
+
+<p>后面两种线段算法都必须得到这个答案——这是一个很好的互验工具。</p>
+
+<h3>裁剪在流水线的哪一步，裁的又是谁</h3>
+
+<ul>
+  <li>裁的是<strong>图元</strong>（点、线段、多边形、三角形），<strong>不是像素</strong>；</li>
+  <li>位置在<strong>投影之后、光栅化之前</strong>：先算出图元在屏幕上的形状，再把落在窗口外的部分切掉，光栅化的工作量才降下来；</li>
+  <li>判断「在不在」很容易，难的是部分在内时求<strong>「到底在哪断开」</strong>——本章所有算法都在回答这一个问题。</li>
+</ul>
+
+<table>
+  <thead><tr><th>被裁的东西</th><th>用什么算法</th><th>本章位置</th></tr></thead>
+  <tbody>
+    <tr><td>点</td><td>只判断在不在窗口里（编码 = 0000 就算在）</td><td>5.2</td></tr>
+    <tr><td>线段</td><td>Cohen-Sutherland、Liang-Barsky</td><td>5.2、5.3</td></tr>
+    <tr><td>多边形</td><td>Sutherland-Hodgman、Weiler-Atherton</td><td>5.5、5.6</td></tr>
+    <tr><td>三维三角形</td><td>视锥六面裁剪（同一套「四情况」）</td><td>5.8</td></tr>
+  </tbody>
+</table>
+
+<h2>5.2 Cohen-Sutherland 编码裁剪</h2>
+
+<h3>核心思想：分而治之</h3>
+
+<p>每次把线段分成两段：一段<strong>完全在窗口外</strong>（直接扔掉），另一段<strong>部分在内</strong>（下一轮再切）。切到两端都在内或都在外为止。</p>
+
+<p>之所以能「一刀切」，是因为有<strong>编码</strong>可以快速判断「整条线肯定在外」或「整条线肯定在内」，<strong>不用解方程</strong>。</p>
+
+<h3>区域编码 Region Code</h3>
+
+<p>给平面划成九个区域，每个区域一个 <strong>4 位编码</strong>（bit3..bit0）：</p>
+
+<table>
+  <thead><tr><th>位</th><th>含义</th><th>值</th></tr></thead>
+  <tbody>
+    <tr><td>bit3</td><td>above（在窗口上边之上）</td><td>1000</td></tr>
+    <tr><td>bit2</td><td>below（在下边之下）</td><td>0100</td></tr>
+    <tr><td>bit1</td><td>right（在右边之右）</td><td>0010</td></tr>
+    <tr><td>bit0</td><td>left（在左边之左）</td><td>0001</td></tr>
+  </tbody>
+</table>
+
+<p>九宫格（y 向上）：</p>
+
+<div class="formula"><pre class="mat">1001 | 1000 | 1010        左上 |  上  | 右上
+-----+------+-----
+0001 | 0000 | 0010   →     左  |  内  |  右
+-----+------+-----
+0101 | 0100 | 0110        左下 |  下  | 右下</pre></div>
+
+<div class="callout key">
+  <span class="tag">两个判断，注意它们不对称（这是考点）</span>
+  <p><strong>整条线肯定在内</strong>：<code>C0 | C1 == 0000</code>（按位<strong>或</strong>为 0）→ 直接接受（trivially accept）。</p>
+  <p><strong>整条线肯定在外</strong>：<code>C0 &amp; C1 != 0000</code>（按位<strong>与</strong>非 0，即两端在同一个「外侧区域」）→ 直接拒绝（trivially reject）。</p>
+  <p><strong>两个判断用的运算符不同</strong>：接受用「或」，拒绝用「与」。写反了整段逻辑就废了。</p>
+</div>
+
+<div class="callout pitfall">
+  <span class="tag">两个最常见的误解</span>
+  <ol>
+    <li><code>(C0 &amp; C1) == 0</code> <strong>不能</strong>推出「一定有可见部分」。比如一端在左上、一端在右下，两个编码没有公共位，但线段可能整个绕过窗口。所以只能「保留待定」，不能「接受」。</li>
+    <li>「两个端点都在窗口外」也<strong>不一定</strong>没有可见部分，线段可能正好穿过窗口。</li>
+  </ol>
+</div>
+
+<h3>编码算法</h3>
+
+<pre><code>// Algorithm: Outcode calculation
+// 输入：x, y, x_min, x_max, y_min, y_max
+// 输出：outcode
+int outcode = 0;                        // 0000
+if (y &gt; y_max)      outcode |= 8;       // 1000  ABOVE
+else if (y &lt; y_min) outcode |= 4;       // 0100  BELOW
+if (x &gt; x_max)      outcode |= 2;       // 0010  RIGHT
+else if (x &lt; x_min) outcode |= 1;       // 0001  LEFT
+return outcode;</code></pre>
+
+<p>注意：上下是一组 <code>if / else if</code>，左右是另一组——一个点不可能既在上边之上又在下边之下。</p>
+
+<h3>求交公式</h3>
+
+<p>设线段斜率 <code>m = (y1 − y0) / (x1 − x0)</code>，四条边界分别得到：</p>
+
+<table>
+  <thead><tr><th>被切的边界</th><th>求交结果</th></tr></thead>
+  <tbody>
+    <tr><td>上边界 <code>y = y_max</code></td><td><code>x = x0 + (y_max − y0)/m</code>，<code>y = y_max</code></td></tr>
+    <tr><td>下边界 <code>y = y_min</code></td><td><code>x = x0 + (y_min − y0)/m</code>，<code>y = y_min</code></td></tr>
+    <tr><td>右边界 <code>x = x_max</code></td><td><code>x = x_max</code>，<code>y = y0 + m(x_max − x0)</code></td></tr>
+    <tr><td>左边界 <code>x = x_min</code></td><td><code>x = x_min</code>，<code>y = y0 + m(x_min − x0)</code></td></tr>
+  </tbody>
+</table>
+
+<div class="callout key">
+  <span class="tag">为什么用参数式，而不是 y = kx + b</span>
+  <p>四条公式其实是同一个式子的四种写法：设 <code>P(t) = P0 + t(P1 − P0)</code>，先令<strong>要被切的那条边界等于边界值</strong>解出 t，再代回算另一个坐标。两个好处：</p>
+  <ol>
+    <li><strong>不用管斜率正负、不用管线段方向</strong>：t 是从 P0 量起的比例，公式只有一种形式；</li>
+    <li><strong>竖线的坑只出现在一处</strong>：<code>x1 − x0 = 0</code> 时「与左右边界求交」的除法没有意义——但根本不用除：交点横坐标就是 <code>x_min</code>（或 <code>x_max</code>），只需另外判断这条竖线在 y 方向上有没有和窗口重叠。</li>
+  </ol>
+</div>
+
+<h3>竖线的例子</h3>
+
+<p><code>x = 300</code>，从 <code>(300, 100)</code> 到 <code>(300, 900)</code>，窗口 <code>[200,600] × [150,350]</code>。两个端点都在窗口的 y 范围外（100 &lt; 150、900 &gt; 350），但<strong>整条线穿过窗口</strong>——只截 y 就行：可见部分是 <code>(300, 150) → (300, 350)</code>，<strong>一次除法都没用</strong>。</p>
+
+<div class="callout pitfall">
+  <span class="tag">手写代码先判竖直</span>
+  <p><code>fabs(x1 - x0) &lt; 1e-6</code> 时，任何「除以 (x1 − x0)」的分支都要绕开。否则会算出 <code>inf / nan</code>，它一旦被当成坐标参与后面的编码计算，画面上就会出现<strong>一条横穿全屏的线</strong>（数值上等价于「顶点在无穷远处」）。</p>
+</div>
+
+<h3>算法流程</h3>
+
+<pre><code>outcode0 = code(P0);  outcode1 = code(P1);  done = false;  in = false;
+
+while (!done) {
+    if ((outcode0 | outcode1) == 0) {          // 全接受
+        done = true;  in = true;
+    } else if ((outcode0 &amp; outcode1) != 0) {    // 全拒绝
+        done = true;
+    } else {
+        m = (y1 - y0) / (x1 - x0);
+        // 选一个外点：outcode0 != 0 就选 P0，否则选 P1
+        // 按该点的编码位求交：
+        if (outcode &amp; 8)       { y = y_max; x = x0 + (y_max - y0)/m; }
+        else if (outcode &amp; 4)  { y = y_min; x = x0 + (y_min - y0)/m; }
+        else if (outcode &amp; 2)  { x = x_max; y = y0 + m*(x_max - x0); }
+        else                   { x = x_min; y = y0 + m*(x_min - x0); }
+        // 用交点替换该端点，并【重算它的编码】
+    }
+}
+if (in) drawline(P0, P1);</code></pre>
+
+<h3>完整算例：课件那条线，三轮切完</h3>
+
+<p><strong>编码</strong>：<code>P1(28, 315)</code>，<code>x &lt; x_min</code> → <code>0001</code>；<code>P2(695, 49)</code>，<code>x &gt; x_max</code> 且 <code>y &lt; y_min</code> → <code>0010 | 0100 = 0110</code>。</p>
+
+<p><code>C0 &amp; C1 = 0</code>（不能直接拒绝），<code>C0 | C1 ≠ 0</code>（不能直接接受）→ 需要求交。</p>
+
+<p>斜率 <code>m = (49 − 315)/(695 − 28) = −266/667 ≈ −0.39880</code>。</p>
+
+<table>
+  <thead><tr><th>轮</th><th>选哪个外点</th><th>编码位</th><th>计算</th><th>得到</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>1</td><td>P1</td><td>0001（左）</td>
+      <td><code>x = 200</code>；<code>y = 315 + (−0.39880)(200 − 28) = 315 − 68.6</code></td>
+      <td><code>(200, 246.4)</code>，新编码 <code>0000</code></td>
+    </tr>
+    <tr>
+      <td>2</td><td>P2</td><td>0010（右）</td>
+      <td><code>x = 600</code>；<code>y = 246.4 + (−0.39880)(600 − 200) = 246.4 − 159.5</code></td>
+      <td><code>(600, 86.9)</code>，此时 <code>y = 86.9 &lt; 150</code> → 编码 <code>0100</code></td>
+    </tr>
+    <tr>
+      <td>3</td><td>P2</td><td>0100（下）</td>
+      <td><code>y = 150</code>；<code>x = 200 + (150 − 246.4)/(−0.39880) = 200 + 241.7</code></td>
+      <td><code>(441.7, 150)</code>，编码 <code>0000</code></td>
+    </tr>
+    <tr>
+      <td>4</td><td colspan="4"><code>C0 | C1 = 0000</code> → 接受。最终可见线段 <code>(200, 246.4) → (441.7, 150)</code> ✓ 与课件预期一致，也与 Liang-Barsky 一致</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="callout key">
+  <span class="tag">「切几刀」取决于你先查哪一位</span>
+  <p>上面这一遍走的是「先查右、再查下」的顺序，<strong>3 刀</strong>收工。如果检查顺序是<strong>上 → 下 → 右 → 左</strong>，同一道题只要 <strong>2 刀</strong>：</p>
+  <ul>
+    <li>第 1 刀：P1 缺「左」，<code>x = 200</code> → <code>y = 246.4</code>，得 <code>(200, 246.4)</code>；</li>
+    <li>第 2 刀：P2 缺「下」（「下」这一位排在「右」前面），<code>y = 150</code> → <code>x = 441.7</code>，得 <code>(441.7, 150)</code>。<strong>一箭双雕</strong>：截出来的点 <code>y = 150</code> 同时也满足 <code>x ≤ 600</code>，所以「在右边」那一位跟着清了。</li>
+  </ul>
+  <p><strong>结论：切边的顺序影响「切几刀」和「中间点长什么样」，不影响最终的可见线段。</strong>考试照课件的顺序写就行，只要每一步都拿「当前端点 + 当前编码」重算。</p>
+</div>
+
+<h3>最多切四刀：循环为什么一定停</h3>
+
+<div class="callout key">
+  <span class="tag">证明只要三句话</span>
+  <ol>
+    <li>一个外点<strong>最多违反两个半平面</strong>：x 方向一个（左或右）、y 方向一个（上或下）——它不可能既在左边又在右边。</li>
+    <li>每切一刀，就把这个端点拉到某条边界上，而且<strong>这一侧从此不会再被违反</strong>：截出来的那一小段整段都在这条边界的窗口内侧（半平面是凸的）。所以同一个端点最多被切 2 次。</li>
+    <li>两个端点 → 求交次数 <strong>≤ 4</strong>。</li>
+  </ol>
+  <p>「≤ 4」是上界，实际最常见的两种情形是 <strong>0 刀</strong>：整条在内直接接受、整条在外直接拒绝。</p>
+</div>
+
+<p>实测四种极端摆放（同一窗口 <code>[200,600]×[150,350]</code>）：</p>
+
+<table>
+  <thead><tr><th>情形</th><th>线段</th><th>求交次数</th><th>可见结果</th></tr></thead>
+  <tbody>
+    <tr><td>课程算例</td><td>(28,315)–(695,49)</td><td>2 次</td><td>(200.0, 246.4) → (441.7, 150.0)</td></tr>
+    <tr><td>两头各压</td><td>(−100,500)–(800,−200)</td><td>3 次</td><td>(200.0, 266.7) → (350.0, 150.0)</td></tr>
+    <tr><td>整条横穿</td><td>(−300,250)–(900,250)</td><td>2 次</td><td>(200.0, 250.0) → (600.0, 250.0)</td></tr>
+    <tr><td>整条在内</td><td>(300,200)–(400,300)</td><td>0 次</td><td>(300.0, 200.0) → (400.0, 300.0)</td></tr>
+  </tbody>
+</table>
+
+<p>第二条是「一头压两个边界」的极端摆放，实测 3 刀收工（上界 4 在这个窗口上碰不到）。</p>
+
+<div class="callout pitfall">
+  <span class="tag">能停下来，靠的是每刀都重算编码</span>
+  <p>切完忘记重算 outcode，循环会拿着<strong>过时的编码</strong>继续切同一条边，t 越切越偏，最后不是除零就是死循环。代码里每刀后面都跟着一次 <code>computeOutcode</code>，<strong>这不是保险，是正确性的一半</strong>。</p>
+</div>
+
+<h3>代码</h3>
+
+<pre><code>// 思路：用 4 位编码做三次快速排除，剩下的才去解一次方程。
+// 关键点：每切一刀都要重算该端点的编码，否则循环退不出去（竖线 m=∞ 时尤其危险）。
+int computeOutcode(const Rect&amp; r, float x, float y) {
+    int code = 0;                              // INSIDE = 0
+    if (y &gt; r.ymax)      code |= 8;            // ABOVE
+    else if (y &lt; r.ymin) code |= 4;            // BELOW
+    if (x &gt; r.xmax)      code |= 2;            // RIGHT
+    else if (x &lt; r.xmin) code |= 1;            // LEFT
+    return code;
+}
+
+bool cohenSutherland(const Rect&amp; r, Line2f&amp; line) {
+    float x0 = line.a.x, y0 = line.a.y;
+    float x1 = line.b.x, y1 = line.b.y;
+    int c0 = computeOutcode(r, x0, y0);
+    int c1 = computeOutcode(r, x1, y1);
+    bool accept = false;
+
+    while (true) {
+        if ((c0 | c1) == 0) { accept = true; break; }   // 全在窗口内
+        if ((c0 &amp; c1) != 0) { break; }                   // 同侧之外，整条丢弃
+
+        int out = (c0 != 0) ? c0 : c1;
+        float x = 0.0f, y = 0.0f;
+
+        if (out &amp; 8) {                                  // 与上边界
+            y = r.ymax;
+            x = x0 + (x1 - x0) * (r.ymax - y0) / (y1 - y0);
+        } else if (out &amp; 4) {                           // 与下边界
+            y = r.ymin;
+            x = x0 + (x1 - x0) * (r.ymin - y0) / (y1 - y0);
+        } else if (out &amp; 2) {                           // 与右边界
+            x = r.xmax;
+            y = y0 + (y1 - y0) * (r.xmax - x0) / (x1 - x0);
+        } else {                                         // 与左边界
+            x = r.xmin;
+            y = y0 + (y1 - y0) * (r.xmin - x0) / (x1 - x0);
+        }
+
+        if (out == c0) {                                 // 更新被切掉的那个端点
+            x0 = x; y0 = y;
+            c0 = computeOutcode(r, x0, y0);              // ← 必须重算
+        } else {
+            x1 = x; y1 = y;
+            c1 = computeOutcode(r, x1, y1);              // ← 必须重算
+        }
+    }
+
+    line.a.x = x0; line.a.y = y0;
+    line.b.x = x1; line.b.y = y1;
+    return accept;
+}</code></pre>
+
+<div class="callout pitfall">
+  <span class="tag">竖线陷阱</span>
+  <p>公式用 <code>(x1 − x0)</code> 做分母，竖线时它为 0。上面代码把公式写成「交叉相乘」的形式（先算 <code>x1 − x0</code> 再乘），只有当被裁的边是右/左边界且线段竖直时才会除零——那种情况用 <code>out &amp; 8</code> / <code>out &amp; 4</code> 分支已经先处理掉了。</p>
+  <p>手写代码时要么先判断竖直，要么改用参数形式（下一节）。</p>
+</div>
+
+<h2>5.3 动手：拖一拖，看编码和区间</h2>
+
+<p>下图坐标与笔记一致（y 向上）。绿框是窗口，橙虚线是原始线段，<strong>蓝色实线是裁剪后的可见部分</strong>。读数是两个端点的区域编码 + Liang-Barsky 的 u 区间。</p>
+
+<div class="demo">
+  <canvas id="clip-canvas" width="460" height="340"></canvas>
+  <div class="controls">
+    <label>预设
+      <select id="c-preset">
+        <option value="0">课程算例</option>
+        <option value="1">两头各压</option>
+        <option value="2">整条横穿</option>
+        <option value="3">整条在内</option>
+        <option value="4">竖线</option>
+        <option value="5">整条在外</option>
+      </select>
+    </label>
+    <label>P1.x <input type="range" id="c-x0" min="-300" max="900" value="28" step="1"></label>
+    <label>P1.y <input type="range" id="c-y0" min="-200" max="550" value="315" step="1"></label>
+    <label>P2.x <input type="range" id="c-x1" min="-300" max="900" value="695" step="1"></label>
+    <label>P2.y <input type="range" id="c-y1" min="-200" max="550" value="49" step="1"></label>
+    <pre id="c-readout" class="readout"></pre>
+  </div>
+</div>
+
+<div class="callout intuition">
+  <span class="tag">试一下</span>
+  <p>选「课程算例」，读数是 <code>C0=0001 / C1=0110</code>，<code>u_start=0.2579</code>、<code>u_end=0.6203</code>——和 5.3 节的手算完全一致。再选「整条在外」，会看到 <code>C0 &amp; C1 ≠ 0</code> 当场拒绝，<strong>一次除法都不做</strong>。</p>
+</div>
+
+<h2>5.4 Liang-Barsky 参数裁剪</h2>
+
+<h3>参数方程</h3>
+
+<div class="formula"><pre class="mat">x(u) = x1 + u·Δx ,    y(u) = y1 + u·Δy ,    0 ≤ u ≤ 1
+
+其中 Δx = x2 − x1、Δy = y2 − y1；u = 0 是起点，u = 1 是终点。</pre></div>
+
+<p><strong>思路</strong>：不去反复切，而是直接问「u 落在哪个区间里的时候点还在窗口内」，把这个区间算出来，就是答案。</p>
+
+<div class="callout key">
+  <span class="tag">一句话对比两种算法</span>
+  <p>Cohen-Sutherland 是<strong>几何修剪</strong>（一刀一刀切）；Liang-Barsky 是<strong>代数求区间</strong>（一次算完）。</p>
+</div>
+
+<h3>把四条边界写成不等式</h3>
+
+<p>点在窗口内要求：<code>x_min ≤ x1 + uΔx ≤ x_max</code>、<code>y_min ≤ y1 + uΔy ≤ y_max</code>。逐条整理（把含 u 的移到左边、常数移到右边）：</p>
+
+<table>
+  <thead><tr><th>边界</th><th>不等式</th><th>变形后</th><th>对应的 p_k, q_k</th></tr></thead>
+  <tbody>
+    <tr><td>左</td><td><code>x1 + uΔx ≥ x_min</code></td><td><code>−uΔx ≤ x1 − x_min</code></td><td><code>p1 = −Δx, q1 = x1 − x_min</code></td></tr>
+    <tr><td>右</td><td><code>x1 + uΔx ≤ x_max</code></td><td><code>uΔx ≤ x_max − x1</code></td><td><code>p2 = Δx,  q2 = x_max − x1</code></td></tr>
+    <tr><td>下</td><td><code>y1 + uΔy ≥ y_min</code></td><td><code>−uΔy ≤ y1 − y_min</code></td><td><code>p3 = −Δy, q3 = y1 − y_min</code></td></tr>
+    <tr><td>上</td><td><code>y1 + uΔy ≤ y_max</code></td><td><code>uΔy ≤ y_max − y1</code></td><td><code>p4 = Δy,  q4 = y_max − y1</code></td></tr>
+  </tbody>
+</table>
+
+<p>统一写成：</p>
+
+<div class="formula"><pre class="mat">p_k · u ≤ q_k ,    k = 1, 2, 3, 4
+
+边界编号约定：k = 1 左、k = 2 右、k = 3 下、k = 4 上</pre></div>
+
+<h3>分类讨论（这四条就是全部算法）</h3>
+
+<ol>
+  <li><strong><code>p_k = 0</code></strong>：线段平行于边界 k。
+    <ul>
+      <li><code>q_k &lt; 0</code>：起点已在边界外侧 → <strong>整段不可见</strong>，直接返回；</li>
+      <li><code>q_k ≥ 0</code>：在边界内侧或正好压在边界上（<strong>「边界算内部」</strong>），该边不产生约束。</li>
+    </ul>
+  </li>
+  <li><strong><code>p_k ≠ 0</code></strong>：直线与边界有唯一交点 <code>u_k = q_k / p_k</code>。
+    <ul>
+      <li><code>p_k &lt; 0</code>：u 增大时从<strong>外向内</strong> → 这是<strong>进入点</strong>（entering point）；</li>
+      <li><code>p_k &gt; 0</code>：u 增大时从<strong>内向外</strong> → 这是<strong>离开点</strong>（exiting point）。</li>
+    </ul>
+  </li>
+</ol>
+
+<h3>算法</h3>
+
+<pre><code>u_start = 0,  u_end = 1
+for k = 1..4:
+    若 p_k == 0 且 q_k &lt; 0        ->  完全在外，返回
+    若 p_k &lt; 0 （进入）           ->  u_start = max(u_start, q_k / p_k)
+    若 p_k &gt; 0 （离开）           ->  u_end   = min(u_end,   q_k / p_k)
+    若中途出现 u_start &gt; u_end    ->  完全在外，返回
+
+可见部分为 u ∈ [u_start, u_end]</code></pre>
+
+<p>用几何语言说：<code>u_start = max(0, u_entering)</code>，<code>u_end = min(1, u_exiting)</code>，若 <code>u_start &gt; u_end</code> 则整段在外。</p>
+
+<h3>完整算例（同一条线段）</h3>
+
+<p><code>P1(28, 315)</code>，<code>P2(695, 49)</code>，<code>Δx = 667</code>，<code>Δy = −266</code>。</p>
+
+<table>
+  <thead><tr><th>k</th><th>边界</th><th>p_k</th><th>q_k</th><th>u_k = q_k/p_k</th><th>结论</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>左</td><td>−Δx = −667</td><td>28 − 200 = −172</td><td>0.2579</td><td>进入</td></tr>
+    <tr><td>2</td><td>右</td><td>Δx = 667</td><td>600 − 28 = 572</td><td>0.8576</td><td>离开</td></tr>
+    <tr><td>3</td><td>下</td><td>−Δy = 266</td><td>315 − 150 = 165</td><td>0.6203</td><td>离开</td></tr>
+    <tr><td>4</td><td>上</td><td>Δy = −266</td><td>350 − 315 = 35</td><td>−0.1316</td><td>进入</td></tr>
+  </tbody>
+</table>
+
+<p>逐条更新两个界（「进入」改 u_start，「离开」改 u_end）：</p>
+
+<table>
+  <thead><tr><th>k</th><th>操作</th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>进入</td><td><code>u_start = max(0, 0.2579) = 0.2579</code></td></tr>
+    <tr><td>2</td><td>离开</td><td><code>u_end = min(1, 0.8576) = 0.8576</code></td></tr>
+    <tr><td>3</td><td>离开</td><td><code>u_end = min(0.8576, 0.6203) = 0.6203</code></td></tr>
+    <tr><td>4</td><td>进入</td><td><code>u_start = max(0.2579, −0.1316) = 0.2579</code>（负的 u 说明交点在线段起点之前，不起作用）</td></tr>
+  </tbody>
+</table>
+
+<p><code>u_start = 0.2579 &lt; u_end = 0.6203</code>，可见部分存在。代回：</p>
+
+<div class="formula"><pre class="mat">x = 28 + 0.2579 × 667 = 200.0 ,    y = 315 + 0.2579 × (−266) = 246.4
+x = 28 + 0.6203 × 667 = 441.7 ,    y = 315 + 0.6203 × (−266) = 150.0</pre></div>
+
+<p>结果 <code>(200, 246.4) → (441.7, 150)</code>，<strong>与 Cohen-Sutherland 完全一致</strong>。</p>
+
+<h3>代码</h3>
+
+<pre><code>// 思路：把四条边界变成四个 "p*u &lt;= q"，用一次循环同时收紧下界与上界。
+// 相比 CS 的优势：不需要反复求交、不需要迭代，一次算完，而且天然处理竖线。
+bool liangBarsky(const Rect&amp; r, Line2f&amp; line) {
+    float x0 = line.a.x, y0 = line.a.y;
+    float x1 = line.b.x, y1 = line.b.y;
+    float dx = x1 - x0;
+    float dy = y1 - y0;
+
+    float p[4] = { -dx,       dx,      -dy,       dy      };
+    float q[4] = { x0 - r.xmin, r.xmax - x0, y0 - r.ymin, r.ymax - y0 };
+
+    float uStart = 0.0f;
+    float uEnd   = 1.0f;
+
+    for (int k = 0; k &lt; 4; ++k) {
+        if (p[k] == 0.0f) {
+            if (q[k] &lt; 0.0f) return false;   // 平行且在边界外，整段扔掉
+            continue;
+        }
+        float u = q[k] / p[k];
+        if (p[k] &lt; 0.0f) {
+            if (u &gt; uStart) uStart = u;      // 收紧「进入」
+        } else {
+            if (u &lt; uEnd) uEnd = u;          // 收紧「离开」
+        }
+        if (uStart &gt; uEnd) return false;     // 区间空了
+    }
+
+    line.a.x = x0 + uStart * dx;
+    line.a.y = y0 + uStart * dy;
+    line.b.x = x0 + uEnd * dx;
+    line.b.y = y0 + uEnd * dy;
+    return true;
+}</code></pre>
+
+<h2>5.5 两种线段裁剪算法对比</h2>
+
+<table>
+  <thead><tr><th>项目</th><th>Cohen-Sutherland</th><th>Liang-Barsky</th></tr></thead>
+  <tbody>
+    <tr><td>判断方式</td><td>4 位区域编码</td><td>参数不等式 p_k·u ≤ q_k</td></tr>
+    <tr><td>求交次数</td><td>每轮一次，最多 4 轮</td><td>一次循环算完</td></tr>
+    <tr><td>竖线 / 水平线</td><td>天然处理（两端编码相同，先被平凡接受 / 拒绝）</td><td>天然处理（p_k = 0 分支）</td></tr>
+    <tr><td>运算量</td><td>有除法、多次迭代</td><td>4 次除法，无迭代</td></tr>
+    <tr><td>适合</td><td>大量快速排除（配合包围盒）</td><td>逐条精确裁剪，硬件 / 库常用</td></tr>
+  </tbody>
+</table>
+
+<div class="callout key">
+  <span class="tag">一句话答「哪个更好」</span>
+  <p>如果<strong>绝大多数线段完全在窗口外</strong>，Cohen-Sutherland 的编码能秒退；如果<strong>线段大多与窗口相交</strong>，Liang-Barsky 一次算完更快。</p>
+  <p>工程上常见做法是<strong>两者结合</strong>：先用编码做粗略排除，再用参数法求精确交点。</p>
+</div>
+
+<h3>把同一道题的开销摊开算</h3>
+
+<table>
+  <thead><tr><th>项目</th><th>Cohen-Sutherland</th><th>Liang-Barsky</th></tr></thead>
+  <tbody>
+    <tr><td>预处理</td><td>2 个端点 × 4 次比较 = 8 次比较</td><td>无（直接进循环）</td></tr>
+    <tr><td>求交 / 除法</td><td>2 刀，每刀 1 次除法</td><td>4 次除法（四个 k 各一次）</td></tr>
+    <tr><td>中间坐标</td><td>每刀都要算出完整坐标（如 (200, 246.4)）</td><td>全程只在 u 轴上算，不产生中间坐标</td></tr>
+    <tr><td>判断「整条在外」</td><td>一次按位与</td><td>遇到 p_k = 0 且 q_k &lt; 0 才提前返回</td></tr>
+  </tbody>
+</table>
+
+<p>这道题两者差不多（差几十分之一微秒）。真正拉开差距的是<strong>批量</strong>：</p>
+
+<ul>
+  <li>场景里 <strong>95% 的线段完全在屏幕外</strong>：CS 用「编码 + 一次按位与」当场退掉，除法一次不做；LB 还是要按 k 走四轮（能提前 return，但循环开销还在）。</li>
+  <li>场景里<strong>大部分线段穿过窗口</strong>：CS 要反复迭代、还要产生中间点；LB 一次循环出结果，而且天然处理竖线。</li>
+</ul>
+
+<p>所以工程实现常是<strong>两级</strong>：先用包围盒 / 编码快速剔除，再用参数法求精确端点。现代 GPU 的裁剪单元更进一步——直接在齐次坐标里解不等式（见 5.11），本质还是 Liang-Barsky 的思想。</p>
+
+<h2>5.6 多边形裁剪：Sutherland-Hodgman</h2>
+
+<h3>逐边裁剪</h3>
+
+<p>线段的裁剪算法<strong>不能直接用在多边形上</strong>——因为多边形裁完可能变成多个多边形，而顶点表的顺序会被破坏。</p>
+
+<p>Sutherland-Hodgman 的思路：<strong>每次只拿窗口的一条边当刀</strong>，把多边形切一遍，输出的顶点表当作下一把刀的输入，四刀切完就是结果。</p>
+
+<h3>四种情况</h3>
+
+<p>对多边形的每一条边 <code>S → P</code>（S 前一个顶点、P 当前顶点），与当前裁剪线比较：</p>
+
+<table>
+  <thead><tr><th>情形</th><th>输出</th><th>助记</th></tr></thead>
+  <tbody>
+    <tr><td>S 在内，P 在内（in→in）</td><td>输出 P</td><td>都留</td></tr>
+    <tr><td>S 在内，P 在外（in→out）</td><td>只输出交点</td><td>出门留脚印</td></tr>
+    <tr><td>S 在外，P 在内（out→in）</td><td>输出交点和 P</td><td>进门留脚印 + 人</td></tr>
+    <tr><td>S 在外，P 在外（out→out）</td><td>不输出</td><td>都不留</td></tr>
+  </tbody>
+</table>
+
+<div class="callout exam">
+  <span class="tag">课件原题（slide 26）</span>
+  <p><strong>For a polygon edge S → P tested against one clipping boundary, which vertices are output in each of the four cases? Which of the following four statements is wrong?</strong></p>
+  <p>A. Both S and P on the visible side → output P.<br>
+     B. Both S and P on the invisible side → output nothing.<br>
+     C. S on the visible side, P on the invisible side → output <strong>S</strong> and the intersection.<br>
+     D. S on the invisible side, P on the visible side → output the intersection and P.</p>
+  <p><strong>答案 C 是错的</strong>：这一情况<strong>只输出交点，不输出 S</strong>——S 是上一条边结束时已经输出过的顶点，再输出会<strong>重复</strong>。</p>
+  <p>课件原图的顶点表变化也印证这四句话，交点用两个编号连写表示：</p>
+  <div class="formula"><pre class="mat">起始顶点表 : V1  V2  V3
+out→in     : 存 V12、V2        （先交点，后进内的端点）
+in→in      : 存 V3
+in→out     : 存 V31            （只存交点）
+out→out    : 不存
+裁剪结果    : V12  V2  V3  V31</pre></div>
+  <p><strong>口诀：进内加自己（out→in 才补上端点）、出外只加交点。</strong></p>
+</div>
+
+<h3>逐刀走一遍：每个中间顶点表都对得上</h3>
+
+<p>窗口 <code>[200,600]×[150,350]</code>，三角形 <code>(100,100) (500,400) (700,200)</code>：</p>
+
+<table>
+  <thead><tr><th>刀</th><th>条件</th><th>输入顶点数</th><th>输出顶点表</th></tr></thead>
+  <tbody>
+    <tr><td>开始</td><td>——</td><td>3</td><td>(100,100) (500,400) (700,200)</td></tr>
+    <tr><td>左</td><td><code>x ≥ 200</code></td><td>3</td><td>(200,175) (500,400) (700,200) (200,116.7) → 4 个</td></tr>
+    <tr><td>右</td><td><code>x ≤ 600</code></td><td>4</td><td>(500,400) (600,300) (600,183.3) (200,116.7) (200,175) → 5 个</td></tr>
+    <tr><td>下</td><td><code>y ≥ 150</code></td><td>5</td><td>(600,300) (600,183.3) (400,150) (200,150) (200,175) (500,400) → 6 个</td></tr>
+    <tr><td>上</td><td><code>y ≤ 350</code></td><td>6</td><td>(600,183.3) (400,150) (200,150) (200,175) (433.3,350) (550,350) (600,300) → 7 个</td></tr>
+  </tbody>
+</table>
+
+<p><strong>顶点数 3 → 4 → 5 → 6 → 7，每刀最多净增 1 个。</strong></p>
+
+<h3>四个交点的算式逐个验</h3>
+
+<div class="formula"><pre class="mat">左刀（x = 200）：A(100,100) 在外、B(500,400) 在内 → out→in，先输出交点
+  t = (200 − 100)/(500 − 100) = 0.25 ,  y = 100 + 0.25 × 300 = 175     ✓
+  C → A 是 in→out，只输出交点
+  t = (200 − 700)/(100 − 700) = 0.8333 ,  y = 200 − 0.8333 × 100 = 116.7  ✓
+
+右刀（x = 600）：B → C 的 in→out
+  t = (600 − 500)/(700 − 500) = 0.5 ,  y = 400 − 0.5 × 200 = 300        ✓
+  C → A 现在是 out→in
+  t = (600 − 700)/(200 − 700) = 0.2 ,  y = 200 − 0.2 × 83.3 = 183.3     ✓
+
+下刀（y = 150）：(600,183.3) → (200,116.7) 穿出下边界
+  t = (150 − 183.3)/(116.7 − 183.3) = 0.5 ,  x = 600 − 0.5 × 400 = 400  ✓
+  (200,116.7) → (200,175) 穿进下边界
+  t = (150 − 116.7)/(175 − 116.7) = 0.5714 ,  x = 200（竖边，x 不变）    ✓
+
+上刀（y = 350）：(200,175) → (500,400) 穿出上边界
+  t = (350 − 175)/(400 − 175) = 0.7778 ,  x = 200 + 0.7778 × 300 = 433.3 ✓
+  (500,400) → (600,300) 穿进
+  t = (350 − 400)/(300 − 400) = 0.5 ,  x = 550                          ✓</pre></div>
+
+<div class="callout key">
+  <span class="tag">为什么最多 7 个顶点</span>
+  <p>裁完的多边形，每条边要么落在原三角形的 <strong>3 条边</strong>上，要么落在窗口的 <strong>4 条边</strong>上——一共最多 <strong>7 条直线</strong>，所以最多 <strong>7 个顶点</strong>。</p>
+</div>
+
+<h3>代码</h3>
+
+<pre><code>// 思路：一条裁剪线就是一次 pass，四边各一次。
+// 对每条边 S->P 按四种情况输出，输出的顶点表就是下一次 pass 的输入。
+bool insideEdge(const Rect&amp; r, int edge, const Vec2f&amp; p) {
+    if (edge == 0) return p.x &gt;= r.xmin;
+    if (edge == 1) return p.x &lt;= r.xmax;
+    if (edge == 2) return p.y &gt;= r.ymin;
+    return p.y &lt;= r.ymax;
+}
+
+Vec2f intersectEdge(const Rect&amp; r, int edge, const Vec2f&amp; s, const Vec2f&amp; p) {
+    Vec2f out;
+    if (edge == 0 || edge == 1) {
+        float x = (edge == 0) ? r.xmin : r.xmax;
+        float t = (x - s.x) / (p.x - s.x);
+        out.x = x;
+        out.y = s.y + t * (p.y - s.y);
+    } else {
+        float y = (edge == 2) ? r.ymin : r.ymax;
+        float t = (y - s.y) / (p.y - s.y);
+        out.x = s.x + t * (p.x - s.x);
+        out.y = y;
+    }
+    return out;
+}
+
+void clipPolygonAgainstEdge(const Rect&amp; r, int edge, const Poly&amp; in, Poly&amp; out) {
+    out.count = 0;
+    for (int i = 0; i &lt; in.count; ++i) {
+        Vec2f s = in.pts[i];
+        Vec2f p = in.pts[(i + 1) % in.count];
+        bool sIn = insideEdge(r, edge, s);
+        bool pIn = insideEdge(r, edge, p);
+
+        if (sIn &amp;&amp; pIn) {                 // in->in  全留
+            out.pts[out.count++] = p;
+        } else if (sIn &amp;&amp; !pIn) {          // in->out 只留交点
+            out.pts[out.count++] = intersectEdge(r, edge, s, p);
+        } else if (!sIn &amp;&amp; pIn) {         // out->in 交点 + 自己
+            out.pts[out.count++] = intersectEdge(r, edge, s, p);
+            out.pts[out.count++] = p;
+        }
+        // out->out 不输出
+    }
+}</code></pre>
+
+<h3>缺陷：凹多边形会「连错」</h3>
+
+<div class="callout pitfall">
+  <span class="tag">Sutherland-Hodgman 只输出「一个」顶点表</span>
+  <p>遇到凹多边形且裁剪后应分成<strong>两个互不相连的区域</strong>时，算法会用一条多余的边把两块连起来（沿裁剪线来回走一趟），画出来是一条莫名其妙的横线。</p>
+  <p><strong>检查方法</strong>：裁剪后顶点数比预期多、且出现沿窗口边的长直段。</p>
+</div>
+
+<p><strong>实测：U 形被一条横带切开。</strong>主多边形是 U 形：<code>(1,1) → (7,1) → (7,8) → (5,8) → (5,3) → (3,3) → (3,8) → (1,8)</code>。窗口只留 <code>y ∈ [5,6]</code> 这一条横带（x 从 0 到 10）。</p>
+
+<p>正确答案是<strong>两个互不相连的矩形</strong>：<code>[1,3]×[5,6]</code> 与 <code>[5,7]×[5,6]</code>，也就是两个环。程序的实际输出：</p>
+
+<pre><code>U 形输入（8 个）: (1.0, 1.0) (7.0, 1.0) (7.0, 8.0) (5.0, 8.0)
+                  (5.0, 3.0) (3.0, 3.0) (3.0, 8.0) (1.0, 8.0)
+裁剪结果（8 个）: (5.0, 6.0) (5.0, 5.0) (3.0, 5.0) (3.0, 6.0)
+                  (1.0, 6.0) (1.0, 5.0) (7.0, 5.0) (7.0, 6.0)</code></pre>
+
+<p><strong>只有一个闭环。</strong>顺着顶点走一遍就看见毛病了：<code>(5,5)</code> 直接连到 <code>(3,5)</code>、<code>(1,5)</code> 又直接连到 <code>(7,5)</code>——这两条边横跨了中间本该空着的那块（<code>x ∈ [3,5]</code>）。填充时那块面积为 0 看不出来，<strong>描边就会画出两条多余的横线</strong>，这就是课件说的「连错」。</p>
+
+<p><strong>怎么修？三条路：</strong></p>
+<ol>
+  <li>换成 Weiler-Atherton（下一节）；</li>
+  <li>裁剪前先把凹多边形切成凸块或三角形，各自裁完再拼；</li>
+  <li>裁完扫一遍顶点表，发现「沿窗口边来回走」的重复边就手动拆成多个环。</li>
+</ol>
+
+<h2>5.7 Weiler-Atherton（能处理任意多边形）</h2>
+
+<p>先给一个具体结果，免得七步算法悬在空中：裁剪窗口 <code>(0,0) → (4,0) → (4,4) → (0,4)</code>，主多边形是菱形 <code>A(2,−1) → B(5,2) → C(2,5) → D(−1,2)</code>。裁完是一个八边形，顶点依次是</p>
+
+<div class="formula"><pre class="mat">(3,0) → (4,1) → (4,3) → (3,4) → (1,4) → (0,3) → (0,1) → (1,0)</pre></div>
+
+<p><strong>走法只有一条规则：遇到进入点就沿主多边形表走，遇到离开点就改沿窗口表走。</strong></p>
+
+<h3>算法七步</h3>
+
+<pre><code>输入：主多边形（subject polygon）与裁剪多边形（clip polygon）的循环顶点表
+输出：裁剪后多边形的顶点表
+
+1: 求两者的所有交点，把它们同时插入两张表
+2: 沿 subject 走向，标记每个交点是 entering（进入 clip）还是 leaving（离开 clip）
+3: while 还有顶点未处理：
+4:     若遇到 entering 点或 subject 顶点  ->  沿 subject 表继续走
+5:     若遇到 leaving 点或 clip 顶点       ->  沿 clip 表继续走
+6:     回到起点，形成一个闭环，输出这个环
+7: end while</code></pre>
+
+<div class="callout exam">
+  <span class="tag">课件原题（slide 37）：遇到 entering 顶点该往哪走</span>
+  <p><strong>When an entering vertex is encountered in the Weiler–Atherton algorithm, which circular list should be followed?</strong></p>
+  <p><strong>答案：沿 subject（主多边形）循环表走。</strong></p>
+  <p>逻辑：entering 点表示「要进入裁剪区」，此后的边属于裁剪结果，而这条边本来就在主多边形上，所以沿主多边形的走向继续。相反，遇到 <strong>leaving</strong> 点就要跳到 clip 表——因为边界要改成沿裁剪窗口走。</p>
+</div>
+
+<div class="callout exam">
+  <span class="tag">课件原题（slide 36）：哪个点是进入点</span>
+  <p><strong>In the following figure, a → b → c → d is the clip window and 0 → 1 → 2 → 3 → 4 is the subject polygon. Which point is an entering point?</strong></p>
+  <p>A. Point 0　B. Point e　C. Point f　D. Point d</p>
+  <p><strong>答案 B（点 e）。</strong></p>
+  <p>判法只有一句话：沿着主多边形的走向（这里是 0 → 1 → 2 → 3 → 4）走，<strong>从窗口外跨进窗口内</strong>的那个交点就是 entering，跨出窗口的那个交点就是 leaving。</p>
+  <ul>
+    <li>点 e：边 0 → 1 从窗口外走到窗口内 → <strong>entering</strong>；</li>
+    <li>点 f、h：跨出窗口 → leaving；</li>
+    <li>点 0、d：是顶点，不是交点。</li>
+  </ul>
+</div>
+
+<h3>完整走一遍：菱形裁成八边形</h3>
+
+<p>裁剪窗口 <code>(0,0) → (4,0) → (4,4) → (0,4)</code>（逆时针闭环），主多边形菱形 <code>A(2,−1) → B(5,2) → C(2,5) → D(−1,2)</code>。</p>
+
+<table>
+  <thead><tr><th>交点</th><th>坐标</th><th>落在哪</th><th>类型</th><th>怎么算出坐标</th></tr></thead>
+  <tbody>
+    <tr><td>e1</td><td>(3, 0)</td><td>A→B 穿下边 y=0</td><td>进入</td><td><code>t = 1/3</code></td></tr>
+    <tr><td>l1</td><td>(4, 1)</td><td>A→B 穿右边 x=4</td><td>离开</td><td><code>t = 2/3</code></td></tr>
+    <tr><td>e2</td><td>(4, 3)</td><td>B→C 穿右边 x=4</td><td>进入</td><td><code>t = 1/3</code></td></tr>
+    <tr><td>l2</td><td>(3, 4)</td><td>B→C 穿上边 y=4</td><td>离开</td><td><code>t = 2/3</code></td></tr>
+    <tr><td>e3</td><td>(1, 4)</td><td>C→D 穿上边 y=4</td><td>进入</td><td><code>t = 1/3</code></td></tr>
+    <tr><td>l3</td><td>(0, 3)</td><td>C→D 穿左边 x=0</td><td>离开</td><td><code>t = 2/3</code></td></tr>
+    <tr><td>e4</td><td>(0, 1)</td><td>D→A 穿左边 x=0</td><td>进入</td><td><code>t = 1/3</code></td></tr>
+    <tr><td>l4</td><td>(1, 0)</td><td>D→A 穿下边 y=0</td><td>离开</td><td><code>t = 2/3</code></td></tr>
+  </tbody>
+</table>
+
+<p>（每条边都恰好「外—内—外」各穿一次，所以每条边两个交点、一共八个。）</p>
+
+<p>从 e1 出发走一圈，每步只做一件事：</p>
+
+<table>
+  <thead><tr><th>步</th><th>现在在哪</th><th>往哪张表走</th><th>走到</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>e1(3,0)</td><td>进入 → 主多边形（A→B 方向）</td><td>l1(4,1)</td></tr>
+    <tr><td>2</td><td>l1(4,1)</td><td>离开 → 窗口（沿 x=4 向上）</td><td>e2(4,3)</td></tr>
+    <tr><td>3</td><td>e2(4,3)</td><td>进入 → 主多边形（B→C 方向）</td><td>l2(3,4)</td></tr>
+    <tr><td>4</td><td>l2(3,4)</td><td>离开 → 窗口（沿 y=4 向左）</td><td>e3(1,4)</td></tr>
+    <tr><td>5</td><td>e3(1,4)</td><td>进入 → 主多边形（C→D 方向）</td><td>l3(0,3)</td></tr>
+    <tr><td>6</td><td>l3(0,3)</td><td>离开 → 窗口（沿 x=0 向下）</td><td>e4(0,1)</td></tr>
+    <tr><td>7</td><td>e4(0,1)</td><td>进入 → 主多边形（D→A 方向）</td><td>l4(1,0)</td></tr>
+    <tr><td>8</td><td>l4(1,0)</td><td>离开 → 窗口（沿 y=0 向右）</td><td>回到 e1，闭环</td></tr>
+  </tbody>
+</table>
+
+<p>输出顶点表就是走过的顺序：<code>(3,0) → (4,1) → (4,3) → (3,4) → (1,4) → (0,3) → (0,1) → (1,0)</code>，一个八边形。</p>
+
+<div class="callout key">
+  <span class="tag">「进入走主表、离开走窗口表」不是巧合</span>
+  <p>结果多边形的每条边，要么来自主多边形、要么来自裁剪窗口。刚进入窗口时，人还走在主多边形的边上，所以继续沿主表走；一旦离开，接下去只能贴着窗口边界走。</p>
+  <p>如果结果有多个环（比如 5.6 那个 U 形），走完一圈回到起点后，从<strong>「还没用过的进入点」</strong>重新出发就行——每个进入点恰好领一个环。</p>
+</div>
+
+<h3>与 Sutherland-Hodgman 的区别</h3>
+
+<table>
+  <thead><tr><th>项目</th><th>Sutherland-Hodgman</th><th>Weiler-Atherton</th></tr></thead>
+  <tbody>
+    <tr><td>输入形状</td><td>主多边形（裁剪区必须是矩形）</td><td>主多边形 + 任意形状的裁剪多边形</td></tr>
+    <tr><td>输出</td><td>一个顶点表</td><td>多个闭环</td></tr>
+    <tr><td>凹多边形</td><td>会错误连接分离区域</td><td>正确输出多个区域</td></tr>
+    <tr><td>复杂度</td><td>简单，O(n) 每边一刀</td><td>复杂，需要求交、建表、追踪</td></tr>
+  </tbody>
+</table>
+
+<h2>5.8 两个配套的小算法</h2>
+
+<h3>线段求交 Segment Intersection</h3>
+
+<p>两条线段 A（端点 <code>A1(x1,y1)</code>、<code>A2(x2,y2)</code>）与 B（<code>B1(x3,y3)</code>、<code>B2(x4,y4)</code>）。参数化：</p>
+
+<div class="formula"><pre class="mat">P_A(t) = (1 − t)A1 + t·A2 ,    P_B(u) = (1 − u)B1 + u·B2</pre></div>
+
+<p>令 <code>P_A(t) = P_B(u)</code>，得到两个方程，整理成关于 t, u 的线性方程组，解出后判断 <code>0 ≤ t ≤ 1</code> 且 <code>0 ≤ u ≤ 1</code>。</p>
+
+<p><strong>解出来只要两步：先算行列式，再判 [0,1]。</strong>把两条参数方程写成矩阵（<code>r = P2 − P1</code>，<code>s = P4 − P3</code>，<code>q = P3 − P1</code>）：</p>
+
+<div class="mateq">
+  <div class="matrow" data-matrix="rx  -sx;  ry  -sy"></div>
+  <span class="op">·</span>
+  <div class="matrow" data-matrix="t;  u"></div>
+  <span class="op">=</span>
+  <div class="matrow" data-matrix="qx;  qy"></div>
+</div>
+
+<p>分母就是两条方向向量的<strong>二维叉积</strong>（= 2 × 三角形面积）：</p>
+
+<div class="formula"><pre class="mat">D = rx·sy − ry·sx
+
+t = (qx·sy − qy·sx) / D
+
+u = (qx·ry − qy·rx) / D</pre></div>
+
+<ul>
+  <li><code>D = 0</code>：两条平行或共线。共线时谈不上唯一交点，要另外判「有没有重叠段」；</li>
+  <li><code>D ≠ 0</code>：算出 t, u，<strong>只有都在 [0,1] 里，两条线段才真的相交</strong>（否则只是延长线相交）。</li>
+</ul>
+
+<p>实测：<code>A: (0,0) → (4,4)</code> 与 <code>B: (0,4) → (4,0)</code>，解得 <code>t = u = 0.5</code>，交点 <code>(2.00, 2.00)</code>。</p>
+
+<pre><code>// 思路：二维叉积当分母，一次解出 t、u，再判是否落在 [0,1]。
+bool segmentIntersect(const Vec2f&amp; a, const Vec2f&amp; b,
+                      const Vec2f&amp; c, const Vec2f&amp; d, Vec2f&amp; hit) {
+    float rx = b.x - a.x, ry = b.y - a.y;      // 第一条的方向
+    float sx = d.x - c.x, sy = d.y - c.y;      // 第二条的方向
+    float den = rx * sy - ry * sx;             // 叉积，0 就是平行
+    if (fabs(den) &lt; 1e-9f) return false;       // 平行 / 共线，这里当作不相交
+
+    float qx = c.x - a.x, qy = c.y - a.y;
+    float t = (qx * sy - qy * sx) / den;
+    float u = (qx * ry - qy * rx) / den;
+    if (t &lt; 0.0f || t &gt; 1.0f || u &lt; 0.0f || u &gt; 1.0f) return false;  // 交点在延长线上
+
+    hit.x = a.x + t * rx;
+    hit.y = a.y + t * ry;
+    return true;
+}</code></pre>
+
+<h3>判断点是否在多边形内（射线法 Ray Casting）</h3>
+
+<p>从待测点向右发一条水平射线，数它与多边形边界的交点数：</p>
+
+<ul>
+  <li>交点数为<strong>奇数</strong> → 点在<strong>内部</strong>；</li>
+  <li>交点数为<strong>偶数</strong> → 点在<strong>外部</strong>。</li>
+</ul>
+
+<div class="callout pitfall">
+  <span class="tag">麻烦情形：射线正好穿过顶点</span>
+  <p>「1 个还是 2 个交点？」「2 个还是 3 个交点？」——同一个顶点可能被两条边各算一次，也可能一次都不算。</p>
+  <p><strong>解决办法：半开区间</strong>（与扫描线填充完全同一个技巧）。判断一条边 <code>(xi,yi) → (xj,yj)</code> 是否与该水平射线相交时，用</p>
+  <div class="formula"><pre class="mat">(y_i &gt; y) ≠ (y_j &gt; y)</pre></div>
+  <p>即「<strong>跨过</strong>这条线」才算，两端恰好等于 y 的情况被排除掉。相交后再算交点横坐标 <code>x_cross</code>，只有 <code>x_cross &gt; x</code> 时才翻转奇偶标志。</p>
+</div>
+
+<div class="callout intuition">
+  <span class="tag">半开区间到底在说什么</span>
+  <p>一句话：<strong>一条边「跨过」射线，才算和射线相交。</strong>「跨过」的判据就是 <code>(a.y &gt; py) != (b.y &gt; py)</code>——两个端点<strong>一个严格在射线上方、另一个在射线上或下方</strong>。</p>
+  <p>把「等于」归进「不大于」那一侧（用 <code>&gt;</code> 而不是 <code>&gt;=</code>），就是「半开」的意思：区间是 <code>(py, +∞)</code>，不含 py。</p>
+</div>
+
+<h3>为什么顶点会被重复计数</h3>
+
+<p>看一个顶点 T 正好落在射线高度上的例子（T 在 <code>y = 5</code>，射线在 <code>y = 5</code>）：</p>
+
+<pre><code>        T (y = 5)   ← 顶点，射线正好经过它
+       / \
+      /   \
+   A (y=2)   B (y=8)
+
+边 A→T：两端 y 是 2 和 5，都 &gt; 5 吗？false, false → 不跨过
+边 T→B：两端 y 是 5 和 8，都 &gt; 5 吗？false, true  → 跨过</code></pre>
+
+<table>
+  <thead><tr><th>边</th><th><code>a.y &gt; 5</code></th><th><code>b.y &gt; 5</code></th><th>跨过？</th></tr></thead>
+  <tbody>
+    <tr><td>A→T</td><td>2&gt;5 → false</td><td>5&gt;5 → false</td><td><strong>否</strong></td></tr>
+    <tr><td>T→B</td><td>5&gt;5 → false</td><td>8&gt;5 → true</td><td><strong>是</strong></td></tr>
+  </tbody>
+</table>
+
+<p><strong>只有 T→B 被计数，A→T 不计。</strong>顶点 T 只算一次——恰好等价于「射线从 T 略微偏上一点穿过」。若两边都算（用 <code>&gt;=</code>），T 会被计两次，奇偶就反了；若都不算，T 会被漏掉，奇偶也错。</p>
+
+<p>再看「V 形底」：两条边都在射线同一侧（比如都朝下），两边都不满足「一上一下」，计数 0，同样正确。<strong>规则自动处理所有顶点情形，不需要特判。</strong></p>
+
+<h3>两个条件缺一不可</h3>
+
+<ol>
+  <li><strong>跨过</strong>：<code>(a.y &gt; py) != (b.y &gt; py)</code>——用异或 <code>!=</code> 表达「一个真一个假」。</li>
+  <li><strong>交点在 P 的右侧</strong>：算出交点横坐标 <code>xCross</code>，只有 <code>px &lt; xCross</code> 才翻转 <code>inside</code>。这把「在 P 左侧的交点」排除，只数向右的射线。</li>
+</ol>
+
+<h3>手算一个小例子</h3>
+
+<p>三角形 <code>(2,2) (8,2) (5,8)</code>，测 <code>P(4,5)</code>：</p>
+
+<table>
+  <thead><tr><th>边</th><th>跨过？</th><th>xCross</th><th>px &lt; xCross？</th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td>(2,2)→(8,2)</td><td>false（2,2 都不 &gt; 5）</td><td>—</td><td>—</td><td>跳过</td></tr>
+    <tr><td>(8,2)→(5,8)</td><td>true（false→true）</td><td><code>t=(5−2)/(8−2)=0.5</code>，<code>8+0.5×(5−8)=6.5</code></td><td>4 &lt; 6.5 → 是</td><td>翻转 → inside=true</td></tr>
+    <tr><td>(5,8)→(2,2)</td><td>true（true→false）</td><td><code>t=(5−8)/(2−8)=0.5</code>，<code>5+0.5×(2−5)=3.5</code></td><td>4 &lt; 3.5 → 否</td><td>不翻转</td></tr>
+  </tbody>
+</table>
+
+<p>最后 <code>inside = true</code>，P 在内部 ✓。即使射线正好过顶点 <code>(5,8)</code> 的高度，按规则也只有一边计，结果不变。</p>
+
+<p>实测：<code>(9,7)</code> 穿过 1 条边 → 在内；<code>(1,1)</code> 穿过 0 条 → 在外；<code>(9,9)</code> 穿过 1 条 → 在内；<code>(13.5,9)</code> 穿过 0 条 → 在外。</p>
+
+<pre><code>// 思路：向右打一条射线，用「半开区间」判定规则避免顶点重复计数，
+// 每穿过一条边就把 inside 取反，最后看奇偶。
+bool pointInPolygon(const Poly&amp; poly, float px, float py) {
+    bool inside = false;
+    for (int i = 0; i &lt; poly.count; ++i) {
+        Vec2f a = poly.pts[i];
+        Vec2f b = poly.pts[(i + 1) % poly.count];
+
+        bool crosses = ((a.y &gt; py) != (b.y &gt; py));
+        if (!crosses) continue;
+
+        // 交点横坐标：按参数 t 线性插值
+        float t = (py - a.y) / (b.y - a.y);
+        float xCross = a.x + t * (b.x - a.x);
+        if (px &lt; xCross) inside = !inside;      // 每穿过一条就翻转一次
+    }
+    return inside;
+}</code></pre>
+
+<h2>5.9 三维视锥裁剪</h2>
+
+<p>三维没有「窗口」，只有一个<strong>视锥</strong>（frustum）：被 6 个平面围住的四棱台。所以「四条边界」变成<strong>六个面</strong>。</p>
+
+<h3>六个面，六个不等式</h3>
+
+<p>裁剪阶段拿到的是<strong>裁剪坐标</strong> <code>(x_c, y_c, z_c, w_c)</code>（<strong>还没除以 w</strong>）。点在视锥内的充要条件，就是三个坐标都被 w 卡住：</p>
+
+<div class="formula"><pre class="mat">−w_c ≤ x_c ≤ w_c ,    −w_c ≤ y_c ≤ w_c ,    −w_c ≤ z_c ≤ w_c</pre></div>
+
+<table>
+  <thead><tr><th>面</th><th>不等式</th><th>被裁掉的条件</th><th>直觉</th></tr></thead>
+  <tbody>
+    <tr><td>左</td><td><code>x_c ≥ −w_c</code></td><td><code>x_c &lt; −w_c</code></td><td>太靠左</td></tr>
+    <tr><td>右</td><td><code>x_c ≤ w_c</code></td><td><code>x_c &gt; w_c</code></td><td>太靠右</td></tr>
+    <tr><td>下</td><td><code>y_c ≥ −w_c</code></td><td><code>y_c &lt; −w_c</code></td><td>太靠下</td></tr>
+    <tr><td>上</td><td><code>y_c ≤ w_c</code></td><td><code>y_c &gt; w_c</code></td><td>太靠上</td></tr>
+    <tr><td>近</td><td><code>z_c ≥ −w_c</code></td><td><code>z_c &lt; −w_c</code></td><td>在相机附近或身后</td></tr>
+    <tr><td>远</td><td><code>z_c ≤ w_c</code></td><td><code>z_c &gt; w_c</code></td><td>太远</td></tr>
+  </tbody>
+</table>
+
+<p>六个式子除以 w 就是 <code>|x_ndc| ≤ 1</code>、<code>|y_ndc| ≤ 1</code>、<code>|z_ndc| ≤ 1</code>——<strong>「裁剪坐标里被 w 卡住」和「NDC 里落在 [−1,1]³」是同一件事</strong>。</p>
+
+<h3>为什么必须在「除 w 之前」裁</h3>
+
+<div class="callout key">
+  <span class="tag">三条理由，缺一条都不行</span>
+  <ol>
+    <li><strong>除以 w 之后信息就丢了。</strong><code>w ≤ 0</code> 的点在相机平面后面（或正好在相机上），<code>x_c / w</code> 会算出<strong>反号</strong>坐标——它会突然跑到屏幕另一侧，看起来像一条横穿全屏的怪线。在除法之前裁，这类点直接扔掉。</li>
+    <li><strong>近裁剪面非裁不可。</strong><code>w = −z_e</code> 趋近 0 时 <code>x_ndc = x_c/w</code> 会爆到 ±∞，插值和光栅化全废。哪怕只留一点点边，也要靠近面切掉。</li>
+    <li><strong>齐次里的判断是线性的。</strong><code>−w ≤ x ≤ w</code> 对 <code>(x_c, w_c)</code> 是<strong>线性</strong>的，所以能像 5.6 那样「逐面裁」，硬件也能用增量方式做；除以 w 之后变成<strong>非线性</strong>，这种简单性就没了。</li>
+  </ol>
+</div>
+
+<h3>拿第 4 课的数验一遍</h3>
+
+<p>投影矩阵（<code>n = 20</code>、<code>f = 60</code>、<code>r = t = 20</code>）是 <code>x_c = x_e</code>、<code>y_c = y_e</code>、<code>z_c = −2z_e − 60</code>、<code>w_c = −z_e</code>。取立方体前面的顶点 <code>P = (10, 10, −30)</code>：</p>
+
+<div class="formula"><pre class="mat">x_c = 10 ,  y_c = 10 ,  z_c = −2(−30) − 60 = 0 ,  w_c = 30</pre></div>
+
+<table>
+  <thead><tr><th>面</th><th>检验</th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td>左 / 右</td><td><code>−30 ≤ 10 ≤ 30</code></td><td>通过</td></tr>
+    <tr><td>下 / 上</td><td><code>−30 ≤ 10 ≤ 30</code></td><td>通过</td></tr>
+    <tr><td>近</td><td><code>z_c ≥ −w_c</code>：<code>0 ≥ −30</code></td><td>通过</td></tr>
+    <tr><td>远</td><td><code>z_c ≤ w_c</code>：<code>0 ≤ 30</code></td><td>通过</td></tr>
+  </tbody>
+</table>
+
+<p>再拿两个「该被裁」的点验：</p>
+
+<ul>
+  <li><strong>太近</strong>：<code>z_e = −10</code>（比近面 n=20 还近）→ <code>z_c = −2(−10) − 60 = −40</code>、<code>w_c = 10</code>；近面要求 <code>−40 ≥ −10</code>，<strong>不成立</strong> → 被近面裁掉。</li>
+  <li><strong>太远</strong>：<code>z_e = −70</code>（比远面 f=60 还远）→ <code>z_c = 140 − 60 = 80</code>、<code>w_c = 70</code>；远面要求 <code>80 ≤ 70</code>，<strong>不成立</strong> → 被远面裁掉。</li>
+</ul>
+
+<div class="callout key">
+  <span class="tag">三维裁剪用的还是 5.6 节那套「四情况」</span>
+  <p>对每个面把多边形切一遍，<strong>六个面切六遍</strong>。只有两处不同：</p>
+  <ul>
+    <li>判「在不在」从 <code>x ≥ x_min</code> 换成平面不等式 <code>−w ≤ x</code>；</li>
+    <li>求交从二维直线换成三维直线（参数式照样能用，<code>P(t) = P0 + t(P1 − P0)</code>）。</li>
+  </ul>
+</div>
+
+<h2>5.9.1 二维裁剪 vs 三维视锥裁剪：谁裁谁，还要不要补一刀</h2>
+
+<div class="callout intuition">
+  <span class="tag">先给结论</span>
+  <p><strong>三维视锥裁剪是彻底的</strong>（对「视口 = 整个窗口」的标准情形）：六个面裁完 → 除以 w → NDC 必在 <code>[−1,1]³</code> → 视口变换后必在屏幕矩形内，<strong>不需要再补一次二维窗口裁剪</strong>。</p>
+  <p>二维几何裁剪不是「三维裁剪漏了要补」，它有自己的位置：它是<strong>没有三维管线时的裁剪方法</strong>，也是理解视锥裁剪的<strong>教学模型</strong>（二维四条边 ↔ 三维四个侧面）。</p>
+</div>
+
+<h3>时间线：两种裁剪插在哪</h3>
+
+<div class="pipeline">
+  <div class="stage"><b>相机坐标</b><span class="en">Camera</span></div>
+  <div class="arrow">投影 →</div>
+  <div class="stage"><b>裁剪坐标</b>（w 未除）<span class="en">Clip</span></div>
+  <div class="arrow">→</div>
+  <div class="stage"><b>三维视锥裁剪</b><br>六面：左/右/下/上/近/远<span class="en">Frustum Clip</span></div>
+  <div class="arrow">÷ w →</div>
+  <div class="stage"><b>NDC</b><span class="en">[−1,1]³</span></div>
+  <div class="arrow">视口 →</div>
+  <div class="stage"><b>屏幕像素</b><span class="en">Screen</span></div>
+</div>
+
+<p>二维窗口裁剪如果要做，是<strong>另一种流水线</strong>（没有透视、没有 w）里的一步：</p>
+
+<div class="pipeline">
+  <div class="stage"><b>二维世界坐标</b><span class="en">2D World</span></div>
+  <div class="arrow">二维变换 →</div>
+  <div class="stage"><b>窗口坐标</b><span class="en">Window</span></div>
+  <div class="arrow">→</div>
+  <div class="stage"><b>二维窗口裁剪</b><br>CS / LB / SH<span class="en">2D Clip</span></div>
+  <div class="arrow">→</div>
+  <div class="stage"><b>光栅化</b><span class="en">Raster</span></div>
+</div>
+
+<h3>一张表看清对应关系</h3>
+
+<table>
+  <thead><tr><th>项目</th><th>二维窗口裁剪</th><th>三维视锥裁剪</th></tr></thead>
+  <tbody>
+    <tr><td>裁的是什么</td><td>二维图元（点、线段、多边形）</td><td>三维图元（三角形、线段）</td></tr>
+    <tr><td>边界</td><td>四条边：<code>x_min, x_max, y_min, y_max</code></td><td>六个面：<code>−w ≤ x,y,z ≤ w</code></td></tr>
+    <tr><td>在哪个空间做</td><td>窗口 / 屏幕坐标（<strong>已除 w</strong>）</td><td>裁剪坐标（<strong>未除 w</strong>）</td></tr>
+    <tr><td>算法</td><td>Cohen-Sutherland、Liang-Barsky、Sutherland-Hodgman</td><td>同一套「四情况」，逐面切六遍</td></tr>
+    <tr><td>多出来的东西</td><td>——</td><td><strong>近 / 远平面</strong>，二维没有对应</td></tr>
+    <tr><td>什么时候用</td><td>二维图形、UI、导航图、子窗口</td><td>三维渲染管线（投影后、除 w 前）</td></tr>
+  </tbody>
+</table>
+
+<div class="callout key">
+  <span class="tag">为什么视锥的四个侧面 = 屏幕的四条边</span>
+  <p>透视投影后，视锥的左右上下四个侧面恰好对应投影窗口的四条边界。所以<strong>在三维里裁掉视锥外的部分，等价于在二维里裁掉窗口外的部分</strong>——只是三维版本多了一对近/远平面，而且必须在除以 w 之前做（见 5.9 节三条理由）。</p>
+  <p>课件 5.1 说「投影之后、光栅化之前」，合并了两种说法。更准确：<strong>三维视锥裁剪在投影之后、透视除法之前</strong>；二维窗口裁剪在二维管线里、光栅化之前。</p>
+</div>
+
+<h3>那什么时候还真的需要二维裁剪</h3>
+
+<ol>
+  <li><strong>二维图形不经过三维视锥</strong>：漫游路线、位置标记、圆、区域填充这些直接画在窗口坐标里的图元，要用 CS / LB / SH 裁掉窗口外的部分（PBL 的「漫游与二维导航」正好用上）。</li>
+  <li><strong>视口只是窗口的一小块</strong>：<code>glViewport</code> 把画面画到窗口内某个矩形时，窗口其余部分是「视口外」。这靠视口映射 + 光栅化的像素范围限制（scissor）解决，<strong>属于像素/视口裁剪，不是几何裁剪</strong>。</li>
+  <li><strong>教学与推导</strong>：二维裁剪好画图、好理解「四情况」「求交参数 t」，三维裁剪直接沿用同一套逻辑。</li>
+  <li><strong>额外的裁剪区域</strong>：如 UI 面板里的滚动区域、地图视窗——本质还是二维窗口裁剪。</li>
+</ol>
+
+<div class="callout summary">
+  <span class="tag">一句话回答</span>
+  <p><strong>三维视锥裁剪对标准视口是彻底的，后面不用再补二维裁剪。</strong>二维裁剪不是它的补丁，而是：没有三维管线时的独立方法（二维图元/UI 仍然要用）、以及视锥裁剪的二维教学模型。视锥裁剪多做的是<strong>近/远平面</strong>和<strong>必须在除 w 之前</strong>这两件事，二维裁剪没有。</p>
+</div>
+
+<h2>5.10 英文：这一站的词</h2>
+
+<table class="vocab">
+  <thead><tr><th>English</th><th>中文</th></tr></thead>
+  <tbody>
+    <tr><td>clipping</td><td>裁剪</td></tr>
+    <tr><td>clipping window</td><td>裁剪窗口</td></tr>
+    <tr><td>region code / outcode</td><td>区域编码 / 外码</td></tr>
+    <tr><td>trivially accept / reject</td><td>平凡接受 / 平凡拒绝</td></tr>
+    <tr><td>parametric form</td><td>参数形式</td></tr>
+    <tr><td>entering point / exiting point</td><td>进入点 / 离开点</td></tr>
+    <tr><td>Sutherland-Hodgman</td><td>逐边多边形裁剪</td></tr>
+    <tr><td>concave polygon</td><td>凹多边形</td></tr>
+    <tr><td>subject polygon / clip polygon</td><td>主多边形 / 裁剪多边形</td></tr>
+    <tr><td>circular list</td><td>循环（顶点）表</td></tr>
+    <tr><td>ray casting</td><td>射线法</td></tr>
+    <tr><td>half-open interval</td><td>半开区间</td></tr>
+    <tr><td>frustum</td><td>视锥</td></tr>
+    <tr><td>near / far clipping plane</td><td>近 / 远裁剪面</td></tr>
+    <tr><td>clip coordinates</td><td>裁剪坐标</td></tr>
+  </tbody>
+</table>
+
+<h2>5.11 考点速查表</h2>
+
+<table>
+  <thead><tr><th>问题</th><th>答题要点（考场上直接写这几句）</th></tr></thead>
+  <tbody>
+    <tr><td>区域编码的四位含义？</td><td>高位到低位依次是 <code>above=1000</code>、<code>below=0100</code>、<code>right=0010</code>、<code>left=0001</code>；窗口内为 <code>0000</code>。</td></tr>
+    <tr><td>两个快速判断？</td><td><code>C0 | C1 = 0</code> 整段接受；<code>C0 &amp; C1 ≠ 0</code> 整段拒绝。</td></tr>
+    <tr><td>Cohen-Sutherland 的流程？</td><td>编码 → 全接受 / 全拒绝 → 否则取一个外点，按其编码位与对应边界求交 → 用交点替换该端点<strong>并重算编码</strong> → 循环。</td></tr>
+    <tr><td>最多切几刀？</td><td>每个外点最多违反两个半平面（x 一个、y 一个），所以每个端点最多 2 刀，总计 <strong>≤ 4 刀</strong>。</td></tr>
+    <tr><td>为什么每刀都要重算编码？</td><td>不重算会拿着过时的编码继续切同一条边，t 越切越偏，可能死循环或除零。</td></tr>
+    <tr><td>Liang-Barsky 的四个参数怎么来？</td><td>整理成 <code>p_k·u ≤ q_k</code>：<code>p1 = −Δx, q1 = x1 − x_min</code>；<code>p2 = Δx, q2 = x_max − x1</code>；<code>p3 = −Δy, q3 = y1 − y_min</code>；<code>p4 = Δy, q4 = y_max − y1</code>。</td></tr>
+    <tr><td>p_k &lt; 0 与 p_k &gt; 0 分别意味着？</td><td><code>p_k &lt; 0</code> 时该交点是<strong>进入点</strong>（收紧 u_start）；<code>p_k &gt; 0</code> 时是<strong>离开点</strong>（收紧 u_end）。</td></tr>
+    <tr><td>逐边裁剪四种情况？</td><td>in→in 输出 P；in→out 输出交点；out→in 输出交点与 P；out→out 不输出。</td></tr>
+    <tr><td>Weiler-Atherton 遇到 entering / leaving 各走哪张表？</td><td>entering → 沿<strong>主多边形表</strong>；leaving → 沿<strong>裁剪窗口表</strong>。走回起点就是一个环。</td></tr>
+    <tr><td>射线法为何要「半开区间」？</td><td>避免射线正好过顶点时同一条边被计两次或零次，导致奇偶判断出错。</td></tr>
+    <tr><td>三维裁剪的六个面怎么写成一个式子？</td><td><code>−w_c ≤ x_c ≤ w_c</code>、<code>−w_c ≤ y_c ≤ w_c</code>、<code>−w_c ≤ z_c ≤ w_c</code>，共六个半空间；等价于 NDC 里的 <code>[−1,1]³</code>。</td></tr>
+    <tr><td>为什么必须在除以 w 之前裁？</td><td>之后 <code>w ≤ 0</code> 的点会翻号跑到屏幕另一侧；近裁剪面附近 <code>x_c/w</code> 会爆到无穷大；齐次里判断是线性的，除后变非线性。</td></tr>
+  </tbody>
+</table>
+
+<h2>5.12 自测</h2>
+
+<div class="quiz">
+  <p class="q">Q1. 区域编码 <code>0100</code> 表示这个点在窗口的哪一侧？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">在窗口左边之左</button>
+    <button class="opt" data-correct="1">在窗口下边之下</button>
+    <button class="opt" data-correct="0">在窗口右边之右</button>
+    <button class="opt" data-correct="0">在窗口上边之上</button>
+  </div>
+  <div class="fb">bit2 = below = <code>0100</code>。四位从高到低是 above 1000、below 0100、right 0010、left 0001。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q2. 判断「整条线段肯定在窗口内」用的是哪个式子？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0"><code>C0 &amp; C1 ≠ 0</code></button>
+    <button class="opt" data-correct="1"><code>C0 | C1 = 0</code></button>
+    <button class="opt" data-correct="0"><code>C0 &amp; C1 = 0</code></button>
+    <button class="opt" data-correct="0"><code>C0 | C1 ≠ 0</code></button>
+  </div>
+  <div class="fb">接受用<strong>或</strong>（两个编码全为 0），拒绝用<strong>与</strong>（同一外侧区域）。<code>C0 &amp; C1 = 0</code> 只意味着「没有公共外侧位」，仍可能整段绕过窗口，不能接受。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q3. Cohen-Sutherland 最多切几刀？为什么？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">2 刀，因为只有 x 和 y 两个方向</button>
+    <button class="opt" data-correct="0">3 刀，因为窗口有三条可见边</button>
+    <button class="opt" data-correct="1">4 刀，每个端点最多违反两个半平面</button>
+    <button class="opt" data-correct="0">8 刀，每个端点各 4 个编码位</button>
+  </div>
+  <div class="fb">一个外点不可能既在左边又在右边，所以 x 方向最多 1 个、y 方向最多 1 个，共 2 个；两个端点 → ≤ 4 刀。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q4. Liang-Barsky 中 <code>p_k &lt; 0</code> 的交点属于哪一类？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">进入点，用来收紧 u_start</button>
+    <button class="opt" data-correct="0">离开点，用来收紧 u_end</button>
+    <button class="opt" data-correct="0">平行情形，直接判整段在外</button>
+    <button class="opt" data-correct="0">退化情形，交点在延长线上</button>
+  </div>
+  <div class="fb"><code>p_k &lt; 0</code> 表示 u 增大时从外向内，是进入点，取 max 收紧下界；<code>p_k &gt; 0</code> 是离开点，取 min 收紧上界。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q5. 对某条多边形边 S→P，S 在可见侧、P 在不可见侧，应该输出什么？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">输出 S 和交点</button>
+    <button class="opt" data-correct="1">只输出交点</button>
+    <button class="opt" data-correct="0">输出 P 和交点</button>
+    <button class="opt" data-correct="0">什么都不输出</button>
+  </div>
+  <div class="fb">in→out 只输出交点。<strong>S 是上一条边结束时已经输出过的顶点</strong>，再输出会重复——这正是 slide 26 那道题 C 选项错的地方。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q6. Weiler-Atherton 遇到 entering 点应该沿哪张表走？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">沿裁剪窗口的循环表走</button>
+    <button class="opt" data-correct="1">沿主多边形的循环表走</button>
+    <button class="opt" data-correct="0">两张表交替各走一步</button>
+    <button class="opt" data-correct="0">重新从起点开始走一圈</button>
+  </div>
+  <div class="fb">entering 表示「要进入裁剪区」，此后的边还在主多边形上，所以沿主表走；遇到 leaving 才跳到窗口表。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q7. 射线法里为什么要用「半开区间」判相交？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">为了让射线只向右发射</button>
+    <button class="opt" data-correct="1">避免过顶点时同一条边被计两次或零次</button>
+    <button class="opt" data-correct="0">为了减少一次除法运算量</button>
+    <button class="opt" data-correct="0">为了让凹多边形也能正确判断</button>
+  </div>
+  <div class="fb">用 <code>(y_i &gt; y) ≠ (y_j &gt; y)</code> 判「跨过」，两端恰好等于 y 的情况被排除，顶点就不会被重复计数。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q8. 为什么三维裁剪必须在除以 w 之前做？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">w ≤ 0 的点除后翻号，近面附近还会爆到无穷</button>
+    <button class="opt" data-correct="0">因为齐次坐标里没有 w 这个分量</button>
+    <button class="opt" data-correct="0">因为除法只能在光栅化阶段做</button>
+    <button class="opt" data-correct="0">因为视锥面在 NDC 里会变成曲面</button>
+  </div>
+  <div class="fb">除后 <code>w ≤ 0</code> 的点跑到屏幕另一侧（画面出现横穿全屏的怪线），<code>w → 0</code> 时 <code>x_c/w</code> 爆掉。而且齐次里的 <code>−w ≤ x ≤ w</code> 是线性的，除后变非线性。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q9. 一个三角形被矩形裁剪后变成 7 个顶点，为什么最多就是 7 个？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">因为四条边各最多贡献 1 个交点</button>
+    <button class="opt" data-correct="1">因为边只能落在原三角形 3 边或窗口 4 边上</button>
+    <button class="opt" data-correct="0">因为顶点数每刀最多翻一倍</button>
+    <button class="opt" data-correct="0">因为凹多边形最多产生 7 个环</button>
+  </div>
+  <div class="fb">裁完的每条边要么在原来的 3 条边上、要么在窗口的 4 条边上，一共最多 7 条直线 → 最多 7 个顶点。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q10. Sutherland-Hodgman 处理凹多边形时的主要缺陷是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">会产生无限循环无法终止</button>
+    <button class="opt" data-correct="1">用一个多余的边连接两个分离区域</button>
+    <button class="opt" data-correct="0">无法处理水平或竖直的边</button>
+    <button class="opt" data-correct="0">顶点数会超过窗口边数上限</button>
+  </div>
+  <div class="fb">它只能输出<strong>一个</strong>顶点表，所以沿裁剪线来回走一趟把两块连起来。填充时看不出（那条边面积为 0），描边就会多出两条横线。</div>
+</div>
+
+<div class="callout summary">
+  <span class="tag">本课小结</span>
+  <ol>
+    <li>裁剪的目的是<strong>早扔</strong>，避免对看不见的图元做光栅化。</li>
+    <li><strong>Cohen-Sutherland</strong>：4 位区域编码，全 0 接受（用或）、与非 0 拒绝（用与），否则求交迭代，<strong>每刀重算编码</strong>，最多 4 刀。</li>
+    <li><strong>Liang-Barsky</strong>：把四条边界化成 <code>p_k·u ≤ q_k</code>，一次循环求 <code>[max(0,u_in), min(1,u_out)]</code>；<code>p_k &lt; 0</code> 进入、<code>p_k &gt; 0</code> 离开。</li>
+    <li><strong>Sutherland-Hodgman</strong>：逐边逐刀裁，四情况口诀「进内加自己、出外只加交点」；凹多边形会错连。</li>
+    <li><strong>Weiler-Atherton</strong>：用循环表跟踪，进入走主表、离开走窗口表，能正确输出多个分离区域。</li>
+    <li><strong>射线法</strong>判断点在多边形内，靠<strong>半开区间</strong>避开顶点歧义。</li>
+    <li><strong>三维裁剪</strong>在齐次坐标里做：<code>−w ≤ x,y,z ≤ w</code> 六个半空间，<strong>必须在除以 w 之前裁</strong>。</li>
+  </ol>
+</div>
+
+<a class="next-card" href="0006-rasterization.html">
+  <span class="label">下一课 · 第 6 课</span>
+  <strong>光栅化：直线、二次曲线、填充与反走样</strong>
+  <p style="margin:8px 0 0;color:var(--ink-2);font-size:15px">DDA、中点法、Bresenham 三个画线算法为什么是一家人；中点画圆；扫描线填充的 ET/AET；以及走样是怎么产生的。</p>
+</a>
+
+<p class="footer-note">有任何一点没落地——比如「为什么 p_k 的符号能判断进出」「U 形那个错连到底长什么样」——直接在对话里问我。下一课见。</p>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/matrix.js"></script>
+<script src="../assets/clip-demo.js"></script>
+</body>
+</html>

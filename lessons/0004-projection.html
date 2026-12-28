@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第 4 课 · 投影变换：把三维压成二维</title>
+<link rel="stylesheet" href="../assets/teach.css">
+</head>
+<body>
+
+<nav class="course-nav">
+  <a href="../index.html">课程主页</a>
+  <a href="0003-viewing.html">上一课</a>
+  <a href="0005-clipping.html">下一课</a>
+  <a href="../reference/glossary.html">术语表</a>
+</nav>
+
+<p class="eyebrow">第 4 课 · 管线第 ③ 站 · Projection Transformation</p>
+<h1>投影变换：把三维压成二维</h1>
+<p class="subtitle">本课含笔记 6.4–6.6 节（投影变换、NDC 与视口、视锥判定）的全部内容：两种投影、针孔相机推导、透视矩阵 A/B 的求解、正交矩阵、透视除法、视口变换的两种 y 方向、课件原题与完整数值算例。读完这一页，不需要再翻 PPT 或笔记。</p>
+
+<div class="callout motivation">
+  <span class="tag">Motivation · 这一站在做什么</span>
+  <p>上一课之后，所有点都已经在「相机坐标」里了：相机的眼睛在原点，朝 −z 看。现在要把这堆三维点压到一张二维平面上——屏幕。</p>
+  <p>难点在于「近大远小」：<strong>远处的东西要变小</strong>。而这件事本质上是一次<strong>除法</strong>（除以深度）。矩阵乘法做不了除法，于是图形学引入了一个绝妙的办法：<strong>把除法推迟到矩阵之后，靠齐次坐标的 w 分量完成</strong>。这一课的全部推导，都是在为这个「推迟的除法」铺路。</p>
+</div>
+
+<h2>4.1 两种投影</h2>
+
+<table>
+  <thead><tr><th>类型</th><th>投射线 projector</th><th>效果</th><th>用途</th></tr></thead>
+  <tbody>
+    <tr><td>平行投影<br><em>Orthographic / Parallel</em></td><td>互相平行</td><td>同样大的物体，远处不变小</td><td>工程图、CAD、2.5D 游戏</td></tr>
+    <tr><td>透视投影<br><em>Perspective</em></td><td>汇聚到一点（相机）</td><td>近大远小，符合人眼</td><td>3D 游戏、动画</td></tr>
+  </tbody>
+</table>
+
+<p><strong>灭点 Vanishing Point</strong>：透视投影中，平行线在图上汇聚的点。三组方向各有一个灭点，所以有「一点透视、两点透视、三点透视」。</p>
+
+<div class="callout exam">
+  <span class="tag">课件原题（slide 27）</span>
+  <p><strong>Which option describes the main difference of parallel projection and perspective projection?</strong></p>
+  <p>A. Whether the projection plane intersects with one coordinate axis or intersects with multiple coordinate axes.<br>
+     B. Whether the projection line is perpendicular with the projection plane.<br>
+     C. Whether line segments parallel with some coordinate axis scales with the same ratio.<br>
+     D. Whether the projection line is parallel with each other.</p>
+  <p><strong>答案 D。</strong>四个选项里唯一说对本质的是「投射线是否互相平行」。</p>
+  <p>逐个排掉：</p>
+  <ul>
+    <li><strong>A</strong>「投影面与一根还是多根坐标轴相交」——与投影类型无关。</li>
+    <li><strong>B</strong>「投射线是否垂直于投影面」——这是<strong>正投影 vs 斜投影</strong>的区别，两者都属于平行投影。</li>
+    <li><strong>C</strong>「平行于坐标轴的线段是否等比例缩放」——不是本质区别。</li>
+  </ul>
+</div>
+
+<h2>4.2 动手：透视与正交的差别就在一次除法</h2>
+
+<p>下面是俯视图（x-z 平面）。黑点是相机（在原点，朝 −z 看），绿线是像平面（在 <code>z = −n</code> 处），橙点 P 是空间里的一个点。</p>
+
+<p>拖动滑块改变 P 的深度，观察像平面上的像点怎么动；勾选框切换透视 / 正交。</p>
+
+<div class="demo">
+  <canvas id="frustum-canvas" width="450" height="330"></canvas>
+  <div class="controls">
+    <label>P 的深度 −z <input type="range" id="f-z" min="1.2" max="6" value="4" step="0.1"></label>
+    <label>P 的高度 x <input type="range" id="f-x" min="0.5" max="3" value="2" step="0.1"></label>
+    <label>近平面距离 n <input type="range" id="f-n" min="0.6" max="2" value="1" step="0.1"></label>
+    <label><input type="checkbox" id="f-mode" checked> 透视投影（取消勾选＝正交）</label>
+    <pre id="f-readout" class="readout"></pre>
+  </div>
+</div>
+
+<div class="callout intuition">
+  <span class="tag">试一下</span>
+  <p>保持 <code>x = 2</code>、<code>n = 1</code> 不变，把深度从 2 拉到 6：</p>
+  <ul>
+    <li><strong>透视</strong>：<code>x_p = n·x/(−z) = 2/2 = 1</code> → <code>2/4 = 0.5</code> → <code>2/6 = 0.33</code>，像点越来越靠中线，这就是「近大远小」。</li>
+    <li><strong>正交</strong>：<code>x_p = x = 2</code>，不管拖多远都不动。</li>
+  </ul>
+</div>
+
+<h2>4.3 针孔相机模型：透视的数学就在相似三角形里</h2>
+
+<p>相机在原点，看向 −z。投影面（image plane）放在 <code>z = −n</code> 处（<code>n &gt; 0</code> 是<strong>近裁剪面</strong> near clipping plane 的距离；<code>f &gt; n</code> 是<strong>远裁剪面</strong> far clipping plane 的距离）。</p>
+
+<p>空间点 <code>P = (xe, ye, ze)</code>，其中 <code>ze &lt; 0</code>（在相机前方）。因为 P、投影点 <code>Pp</code>、原点三点共线，由<strong>相似三角形</strong>：</p>
+
+<div class="formula"><pre class="mat">x_p / n = x_e / |z_e| = x_e / (−z_e)
+
+⇒  x_p = n·x_e / (−z_e) ,    y_p = n·y_e / (−z_e)</pre></div>
+
+<div class="callout key">
+  <span class="tag">关键结论</span>
+  <p><strong>除以 z 就是透视的本质。</strong>这个「除以 z」就是齐次坐标 <code>w</code> 分量存在的理由——除法可以用「矩阵乘法 + 透视除法」完成。</p>
+</div>
+
+<h3>代个数进去看看</h3>
+
+<p><code>n = 1</code>（近平面在 <code>z = −1</code>），点 <code>P = (2, 1, −4)</code>：</p>
+
+<div class="formula"><pre class="mat">x_p = n·x_e / (−z_e) = 1 × 2 / 4 = 0.5
+y_p = 1 × 1 / 4 = 0.25</pre></div>
+
+<p>这个点在像平面上落到 <code>(0.5, 0.25)</code> 处。再远一倍（<code>z_e = −8</code>）时 <code>x_p = 0.25</code>——<strong>距离翻倍、画面尺寸减半</strong>，这就是「近大远小」的数学版。</p>
+
+<div class="callout pitfall">
+  <span class="tag">符号必须自己确认</span>
+  <p><code>−z_e &gt; 0</code> 恒成立（点在相机前方），所以 <code>x_p</code> 与 <code>x_e</code> 同号，<strong>不镜像</strong>。</p>
+  <p>若写成 <code>x_p = n·x_e / z_e</code> 就会得到镜像的结果。</p>
+</div>
+
+<h2>4.4 归一化到 NDC</h2>
+
+<p>投影面是有限窗口：左右 <code>l, r</code>，上下 <code>b, t</code>（对应 <code>z = −n</code> 平面上的矩形）。要把 <code>[l, r]</code> 线性映到 <code>[−1, 1]</code>：</p>
+
+<p>设 <code>x_n = a·x_p + β</code>，代入两条约束 <code>x_p = l ⇒ x_n = −1</code>、<code>x_p = r ⇒ x_n = +1</code>，两式相减得</p>
+
+<div class="formula"><pre class="mat">a(r − l) = 2  ⇒  a = 2 / (r − l)
+
+代回得 β = −(r + l) / (r − l)
+
+所以：
+x_n = 2·x_p/(r−l) − (r+l)/(r−l)
+y_n = 2·y_p/(t−b) − (t+b)/(t−b)</pre></div>
+
+<p>这就是「两点定一条直线」——两个端点的要求唯一确定了这条线性映射。</p>
+
+<h2>4.5 透视投影矩阵的完整推导</h2>
+
+<h3>第一步：把 x 方向凑成「分子分母都是线性组合」</h3>
+
+<p>把 <code>x_p = n·x_e/(−z_e)</code> 代进上式：</p>
+
+<div class="formula"><pre class="mat">x_n = 2n·x_e / ((r−l)(−z_e)) − (r+l)/(r−l)
+
+    = [ 2n/(r−l) · x_e + (r+l)/(r−l) · z_e ] / (−z_e)
+      └──────────── 分子是 x_e, z_e 的线性组合 ────────────┘
+                                            └─ 分母 −z_e ─┘</pre></div>
+
+<p>发现分子分母都是 <code>x_e, z_e</code> 的线性组合，而分母 <code>−z_e</code> 正好可以当齐次分量 <code>w_c</code>：</p>
+
+<div class="formula"><pre class="mat">x_c = 2n/(r−l) · x_e + (r+l)/(r−l) · z_e ,    w_c = −z_e</pre></div>
+
+<p>同理 <code>y_c = 2n/(t−b)·y_e + (t+b)/(t−b)·z_e</code>。</p>
+
+<h3>第二步：深度方向用「两点定标」解 A 和 B</h3>
+
+<p>深度方向同理，用一个待定形式：</p>
+
+<div class="formula"><pre class="mat">z_n = (A·z_e + B) / (−z_e)</pre></div>
+
+<p>由两条约束解 <code>A, B</code>：</p>
+
+<div class="formula"><pre class="mat">z_e = −n ⇒ z_n = −1:   (−A·n + B) / n = −1  ⇒  −A·n + B = −n    (1)
+z_e = −f ⇒ z_n = +1:   (−A·f + B) / f = +1  ⇒  −A·f + B = +f    (2)</pre></div>
+
+<p>解这个二元一次方程组（<strong>考场就按这三行写</strong>）：</p>
+
+<div class="formula"><pre class="mat">(1) − (2)： (−A·n + B) − (−A·f + B) = (−n) − f
+
+⇒  A(f − n) = −(n + f)
+
+⇒  A = −(f + n) / (f − n)
+
+把 A 代回 (1)： B = −n + A·n
+
+⇒  B = −n − n(f+n)/(f−n) = [ −n(f−n) − n(f+n) ] / (f−n)
+
+⇒  B = −2fn / (f − n)</pre></div>
+
+<h3>第三步：代个数验证（n = 1, f = 3）</h3>
+
+<div class="formula"><pre class="mat">A = −(3+1)/(3−1) = −2
+B = −2×3×1/(3−1) = −3
+
+于是 z_n = (−2·z_e − 3) / (−z_e)
+
+代入 z_e = −1 得 (2 − 3)/1 = −1  ✓
+代入 z_e = −3 得 (6 − 3)/3 = +1  ✓</pre></div>
+
+<h3>透视投影矩阵（记这个）</h3>
+
+<div class="matrow" data-label="M_persp ="
+     data-matrix="2n/(r−l)     0        (r+l)/(r−l)      0;
+                      0   2n/(t−b)    (t+b)/(t−b)      0;
+                      0       0       −(f+n)/(f−n)  −2fn/(f−n);
+                      0       0            −1           0"></div>
+
+<p><strong>对称视锥</strong>（<code>r = −l</code>、<code>t = −b</code>）时化简为：</p>
+
+<div class="matrow" data-label="M_persp ="
+     data-matrix="n/r   0        0            0;
+                   0   n/t      0            0;
+                   0    0   −(f+n)/(f−n)  −2fn/(f−n);
+                   0    0      −1            0"></div>
+
+<div class="callout pitfall">
+  <span class="tag">注意最后一行</span>
+  <p>最后一行是 <code>(0, 0, −1, 0)</code>。乘出来 <code>w_c = −z_e</code>——<strong>这就是第 2 课说的「把最后一行从 0,0,0,1 改成 0,0,−1,0」</strong>。</p>
+  <p>也正是这一行，让齐次坐标从「只用来装平移」升级成「还要装透视除法」。</p>
+</div>
+
+<h3>数值验算（n = 1、f = 3、r = 2、t = 1.5）</h3>
+
+<pre><code>A = -(f+n)/(f-n) = -2.0000,  B = -2fn/(f-n) = -3.0000
+
+z=-1 -> clip z=-1.000  w=1.000 -> ndc z=-1.000
+z=-3 -> clip z= 3.000  w=3.000 -> ndc z= 1.000</code></pre>
+
+<p>近平面映到 −1、远平面映到 +1，与约束完全吻合 ✓</p>
+
+<h2>4.6 正交投影矩阵</h2>
+
+<p>平行投影不需要「除以深度」，所以 <code>w_c = 1</code>，矩阵最后一行为 <code>(0, 0, 0, 1)</code>：</p>
+
+<div class="matrow" data-label="M_ortho ="
+     data-matrix="2/(r−l)     0          0      −(r+l)/(r−l);
+                    0    2/(t−b)       0      −(t+b)/(t−b);
+                    0        0     −2/(f−n)   −(f+n)/(f−n);
+                    0        0          0            1"></div>
+
+<p>同样满足 <code>z_e = −n ⇒ −1</code>、<code>z_e = −f ⇒ +1</code>。</p>
+
+<div class="callout intuition">
+  <span class="tag">对照看，差别一目了然</span>
+  <p>透视矩阵的前两行都带 <code>z_e</code> 的系数（<code>(r+l)/(r−l)</code> 那一项），正交矩阵没有——因为透视的 x 坐标要「被深度除」，正交不用。</p>
+  <p>透视最后一行是 <code>(0,0,−1,0)</code>，正交是 <code>(0,0,0,1)</code>。前者把深度搬进 <code>w</code>，后者不动。</p>
+</div>
+
+<h2>4.7 补充：光圈、视场角、焦距</h2>
+
+<p>拿一个鞋盒就能做针孔相机：盒子上扎一个针孔（<strong>aperture</strong>，光圈），背面糊一张半透明纸当胶片（<strong>film / image plane</strong>）。物体会在纸上映出上下左右都颠倒的像——这就是相机最早的样子。</p>
+
+<table>
+  <thead><tr><th>名称</th><th>English</th><th>是什么</th><th>影响什么</th></tr></thead>
+  <tbody>
+    <tr><td>针孔 / 光圈</td><td>aperture</td><td>盒子前面那个小孔，也是投影中心 center of projection</td><td>孔越大越亮，但越模糊</td></tr>
+    <tr><td>成像面</td><td>film / image plane</td><td>盒子后面的胶片或传感器</td><td>画面所在的平面</td></tr>
+    <tr><td>焦距</td><td>focal length</td><td>针孔到成像面的距离</td><td>焦距越长，画面越「放大」</td></tr>
+    <tr><td>视场角</td><td>angle of view</td><td>能进入针孔的那束圆锥的张角</td><td>视场角越大，装进画面的东西越多</td></tr>
+  </tbody>
+</table>
+
+<div class="callout key">
+  <span class="tag">两条必须记住的关系</span>
+  <ol>
+    <li><strong>焦距与视场角成反比</strong>：焦距越长 → 视场角越小 → 拍得越「近」（望远）；焦距越短 → 视场角越大 → 拍得越「广」（广角）。</li>
+    <li><strong>孔越大越模糊</strong>：孔不是一个数学点，而是有直径的圆。一个物点发出的光穿过这个圆，落到成像面上不是一点，而是一小片（light beam footprint）。孔越大，这一片越大；当相邻两个物点的光斑重叠时，图像就糊了。</li>
+  </ol>
+</div>
+
+<p><strong>为什么图形学里看不到模糊</strong>：真实相机用镜头（lens）把光线汇聚回来，所以既亮又清晰；图形学为了便宜，直接用理想针孔模型（孔无限小），只保留「近大远小」这一个效果，也就是前面推导的透视投影矩阵。景深模糊、散景属于后处理特效，不在本课程范围。</p>
+
+<p><strong>和透视矩阵对得上</strong>：视场角由近裁剪面距离 <code>n</code> 与窗口半宽 <code>r</code>、半高 <code>t</code> 决定：</p>
+
+<div class="formula"><pre class="mat">tan(θx/2) = r / n</pre></div>
+
+<p>所以「改视场角」在代码里等价于改 <code>n</code> 或者改窗口半宽高——这也是为什么调焦距就是调投影矩阵里的 <code>n/r</code> 比值。</p>
+
+<h2>4.8 透视除法</h2>
+
+<p><strong>「除法」这一步到底除了什么？</strong>投影矩阵的输出是四个数 <code>(x_c, y_c, z_c, w_c)</code>，其中 <code>w_c = −z_e</code>（注意这已经不是 1 了）。所谓透视除法，就是拿前三个数分别除以第四个数：</p>
+
+<div class="formula"><pre class="mat">x_n = x_c / w_c ,    y_n = y_c / w_c ,    z_n = z_c / w_c</pre></div>
+
+<h3>代个数</h3>
+
+<p><code>n = 1</code>、<code>r = 2</code>（所以 <code>l = −2</code>、<code>r−l = 4</code>）、<code>t = 1.5</code>，取相机前方 2 个单位处的点 <code>P = (1, 0.75, −2)</code>：</p>
+
+<div class="formula"><pre class="mat">w_c = −z_e = 2
+2n/(r−l) = 2×1/4 = 0.5
+x_c = 0.5 × x_e + 0 = 0.5
+
+x_n = x_c / w_c = 0.5 / 2 = 0.25</pre></div>
+
+<p>换成同一方向上、距离 4 的点 <code>(2, 1.5, −4)</code>：<code>w_c = 4</code>，<code>x_c = 0.5 × 2 = 1</code>，于是</p>
+
+<div class="formula"><pre class="mat">x_n = 1 / 4 = 0.25</pre></div>
+
+<div class="callout key">
+  <span class="tag">看出什么了</span>
+  <p><strong>同一个方向上的点，归一化后坐标一样</strong>——远处的东西按比例缩小、方向不变，这正是「透视」该有的样子。</p>
+  <p>这就是为什么透视投影必须靠「除以 w」来完成，光靠矩阵乘法做不到除法。</p>
+</div>
+
+<p>裁剪坐标除以其 <code>w</code> 分量，得到归一化设备坐标 <strong>NDC</strong>（Normalized Device Coordinates）：</p>
+
+<div class="formula"><pre class="mat">[ x_ndc ]   [ x_clip / w_clip ]
+[ y_ndc ] = [ y_clip / w_clip ]  ∈ [−1, 1]³
+[ z_ndc ]   [ z_clip / w_clip ]</pre></div>
+
+<p>这一步之后所有物体都被「压」进一个 <strong><code>[−1,1]³</code> 的立方体</strong>，与屏幕分辨率无关。</p>
+
+<h2>4.9 视口变换：立方体 → 屏幕像素</h2>
+
+<div class="callout pitfall">
+  <span class="tag">先解决一处命名陷阱（否则公式一定看不懂）</span>
+  <p>笔记里写的是 <code>x_w = (w/2)·x_ndc + (x + w/2)</code>，同一个字母 <code>x</code> 出现两次、含义完全不同：</p>
+  <ul>
+    <li><strong>左边的 <code>x_w</code></strong>：<code>w</code> 是 <strong>window（窗口）</strong> 的缩写，<code>x_w</code> 是最终落在屏幕上的<strong>像素坐标</strong>；</li>
+    <li><strong>右边的 <code>x</code></strong>：是 <strong>视口左下角在窗口里的位置</strong>（<code>glViewport</code> 的第一个参数），<strong>不是</strong>点的坐标。</li>
+  </ul>
+  <p>本课下面统一改写成 <code>x_vp, y_vp</code>（视口原点）和 <code>w_vp, h_vp</code>（视口尺寸），<code>x_win, y_win</code>（窗口像素），避免歧义。</p>
+</div>
+
+<p><code>glViewport(x_vp, y_vp, w_vp, h_vp)</code> 与 <code>glDepthRange(d_near, d_far)</code> 决定映射：</p>
+
+<div class="formula"><pre class="mat">x_win = (w_vp/2)·x_ndc + (x_vp + w_vp/2)
+
+y_win = (h_vp/2)·y_ndc + (y_vp + h_vp/2)
+
+z_win = ((d_far−d_near)/2)·z_ndc + (d_far+d_near)/2</pre></div>
+
+<h3>这公式在做什么：一条把 [−1,1] 拉到像素区间的线性映射</h3>
+
+<p>只要求满足两个端点：</p>
+
+<div class="formula"><pre class="mat">x_ndc = −1  →  x_win = x_vp            （视口左边界）
+x_ndc = +1  →  x_win = x_vp + w_vp     （视口右边界）</pre></div>
+
+<p>代进公式验一下：</p>
+
+<div class="formula"><pre class="mat">x_ndc = −1:  (w_vp/2)(−1) + (x_vp + w_vp/2) = −w_vp/2 + x_vp + w_vp/2 = x_vp        ✓
+x_ndc = +1:  (w_vp/2)(+1) + (x_vp + w_vp/2) =  w_vp/2 + x_vp + w_vp/2 = x_vp + w_vp ✓
+x_ndc =  0:  (w_vp/2)( 0) + (x_vp + w_vp/2) = x_vp + w_vp/2   ← 视口正中心</pre></div>
+
+<div class="callout key">
+  <span class="tag">两个常量一眼认出来</span>
+  <p><code>(x_vp + w_vp/2, y_vp + h_vp/2)</code> = <strong>视口中心的像素坐标</strong>（公式里的常数项）。</p>
+  <p><code>(w_vp/2, h_vp/2)</code> = <strong>从中心到边缘的像素距离</strong>（公式里的比例系数）。</p>
+  <p>所以整条公式就是：<strong>像素位置 = 中心 + 缩放比例 × NDC 偏移量</strong>。</p>
+</div>
+
+<h3>完整数值例子</h3>
+
+<p>窗口 1000×700，调用 <code>glViewport(100, 50, 800, 600)</code>（把结果画到从 (100,50) 开始、800×600 的一块矩形上）。</p>
+
+<p>某点的 <code>x_ndc = 0.667</code>、<code>y_ndc = 0.444</code>：</p>
+
+<div class="formula"><pre class="mat">x_win = (800/2)×0.667 + (100 + 800/2) = 400×0.667 + 500 = 266.8 + 500 = 766.8
+y_win = (600/2)×0.444 + ( 50 + 600/2) = 300×0.444 + 350 = 133.2 + 350 = 483.2</pre></div>
+
+<p>这个点最终落在窗口的像素 <strong>(766.8, 483.2)</strong>。</p>
+
+<p>核对：视口中心在 <code>(100+400, 50+300) = (500, 350)</code>。该点 <code>x_ndc</code> 为正，落在中心右侧（766.8 &gt; 500）✓；<code>y_ndc</code> 为正，而 483.2 &gt; 350——在 OpenGL 口径（y 向上）下这意味着它在中心<strong>上方</strong> ✓。</p>
+
+<div class="callout pitfall">
+  <span class="tag">最容易翻车的地方：y 方向</span>
+  <p>上面这组公式是 <strong>OpenGL 的口径</strong>——窗口原点在<strong>左下角</strong>、y 向上。所以 <code>y_ndc = +1</code> 被映到窗口<strong>顶部</strong>（<code>y_win = y_vp + h_vp</code>，数值最大）。</p>
+  <p>但绝大多数屏幕/图像坐标是<strong>原点在左上、y 向下</strong>（Windows GDI、Qt、Android、PIL、Canvas 都是）。在这类系统里要自己翻一下：</p>
+  <div class="formula"><pre class="mat">y_win = (y_vp + h_vp/2) − (h_vp/2)·y_ndc</pre></div>
+  <p>同一个 <code>y_ndc = +0.444</code>、<code>h_vp = 600</code>、<code>y_vp = 50</code>：OpenGL 口径得 <strong>483.2</strong>，y 向下口径得 <code>350 − 133.2 =</code> <strong>216.8</strong>。画面上下颠倒时，先查这一条。</p>
+</div>
+
+<div class="callout pitfall">
+  <span class="tag">第二处字母冲突：n 和 f</span>
+  <p>笔记里 <code>z_w = ((f−n)/2)·z_ndc + (f+n)/2</code> 的 <code>n, f</code> 来自 <code>glDepthRange(n, f)</code>，<strong>不是</strong>投影矩阵里的近/远裁剪面（那个 n/f 在 4.5 节）。本课改写成 <code>d_near, d_far</code> 以示区分。</p>
+  <p>默认 <code>glDepthRange(0, 1)</code>，代进去：<code>z_win = 0.5·z_ndc + 0.5</code>，于是 <code>z_ndc = −1 → 0</code>（最近）、<code>z_ndc = +1 → 1</code>（最远）——这就是深度值映射到 <code>[0,1]</code> 的来历。</p>
+</div>
+
+<h2>4.10 完整管线</h2>
+
+<div class="formula"><pre class="mat">[ x_clip ]         [ x_obj ]
+[ y_clip ]         [ y_obj ]
+[ z_clip ] = M_projection · M_view · M_model · [ z_obj ]
+[ w_clip ]         [   1   ]</pre></div>
+
+<div class="pipeline">
+  <div class="stage"><b>对象坐标</b><span class="en">Object</span></div>
+  <div class="arrow">M_model →</div>
+  <div class="stage"><b>世界坐标</b><span class="en">World</span></div>
+  <div class="arrow">M_view →</div>
+  <div class="stage"><b>相机坐标</b><span class="en">Camera</span></div>
+  <div class="arrow">M_proj →</div>
+  <div class="stage"><b>裁剪坐标</b><span class="en">Clip</span></div>
+  <div class="pipe-break"></div>
+  <div class="arrow">÷ w →</div>
+  <div class="stage compact"><b>NDC</b><span class="en">[−1,1]³</span></div>
+  <div class="arrow">视口 →</div>
+  <div class="stage compact"><b>屏幕像素</b><span class="en">Screen</span></div>
+</div>
+
+<p style="text-align:center;color:var(--ink-3);font-family:var(--sans);font-size:13px;margin-top:-8px">上一行是「矩阵阶段」（4×4 乘法），下一行是「除以 w + 映射到像素」阶段</p>
+
+<h3>完整管线数值算例</h3>
+
+<p>设 <code>M_model = T(1, 0, 3.5) · S(2, 2, 2)</code>，对象点 <code>(0.5, 0.5, 0)</code>，相机 <code>eye(0,0,5)</code> 看原点，<code>n = 1, f = 3, r = 2, t = 1.5</code>，屏幕 800×600：</p>
+
+<table>
+  <thead><tr><th>阶段</th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td>对象坐标</td><td>(0.50, 0.50, 0.00)</td></tr>
+    <tr><td>世界坐标</td><td>(2.00, 1.00, 3.50)</td></tr>
+    <tr><td>相机坐标</td><td>(2.00, 1.00, −1.50)</td></tr>
+    <tr><td>裁剪坐标</td><td>(1.000, 0.667, 0.000, <strong>1.500</strong>)</td></tr>
+    <tr><td>NDC</td><td>(0.667, 0.444, 0.000)</td></tr>
+    <tr><td>屏幕坐标（原点左下、y 向上）</td><td>(666.7, <strong>433.3</strong>)</td></tr>
+    <tr><td>屏幕坐标（原点左上、y 向下）</td><td>(666.7, <strong>166.7</strong>)</td></tr>
+  </tbody>
+</table>
+
+<p><strong>手算校验</strong>：</p>
+
+<div class="formula"><pre class="mat">w = 1.5，  x_ndc = 1.0/1.5 = 0.667  ✓
+
+屏幕 x = 800/2 × 0.667 + 400 = 666.7  ✓
+
+y 向上：y = 600/2 × 0.444 + 300 = 433.3  ✓
+y 向下：y = 300 − 600/2 × 0.444 = 166.7  ✓</pre></div>
+
+<h2>4.11 视锥内外怎么判</h2>
+
+<div class="callout exam">
+  <span class="tag">课件原题（slide 31）</span>
+  <p>The camera is located at the origin and looking toward the −z axis. The near clipping plane is placed at <code>z = −1</code>, and the far clipping plane is placed at <code>z = −3</code>. The projection window has a width of 4 and a height of 3. Which of the following points lies outside the viewing frustum?</p>
+  <p>（相机在原点、朝 −z 看；近裁剪面 <code>z = −1</code>、远裁剪面 <code>z = −3</code>；投影窗口宽 4、高 3，即 <code>r = 2</code>、<code>t = 1.5</code>。下列哪个点在视锥外？）</p>
+  <p>A. <code>[−1, 2, −1]</code>　B. <code>[−1, 0, −2]</code>　C. <code>[0, 3, −3]</code>　D. <code>[2, 0, −2]</code></p>
+  <p><strong>判法</strong>：先看深度是否在 <code>[−3, −1]</code>（四个点都满足），再看横向：</p>
+  <ul>
+    <li>在 <code>z = −1</code> 处，横向允许范围是 <code>|x| ≤ 2</code>、<code>|y| ≤ 1.5</code>；</li>
+    <li>在 <code>z = −3</code> 处允许范围扩大到 <code>|x| ≤ 6</code>、<code>|y| ≤ 4.5</code>（因为越远看得越宽）。</li>
+  </ul>
+  <p><strong>A</strong>：<code>z = −1</code>，<code>|y| = 2 &gt; 1.5</code> → <strong>在视锥外</strong> ✓</p>
+  <p><strong>B</strong>：<code>z = −2</code>，允许 <code>|y| ≤ 3</code>，<code>y = 0</code> → 在内</p>
+  <p><strong>C</strong>：<code>z = −3</code>，允许 <code>|y| ≤ 4.5</code>，<code>y = 3</code> → 在内</p>
+  <p><strong>D</strong>：<code>z = −2</code>，允许 <code>|x| ≤ 4</code>，<code>x = 2</code> → 在内</p>
+  <p><strong>答案 A。</strong>用投影矩阵算也行：A 的 NDC = <code>(−0.5, 1.333, −1.000)</code>，<code>|y_ndc| &gt; 1</code>，所以在体外。</p>
+</div>
+
+<div class="callout key">
+  <span class="tag">通用判据</span>
+  <p>一个点在视锥内 ⟺ 它的 <strong>NDC 三个分量都落在 <code>[−1, 1]</code></strong>（裁剪坐标下则是 <code>|x| ≤ w</code>、<code>|y| ≤ w</code>、<code>|z| ≤ w</code>）。</p>
+  <p>下一课（裁剪）就是把这个判据用在三角形上，并把切开的部分算出来。</p>
+</div>
+
+<h2>4.12 落到代码</h2>
+
+<pre><code>// 透视投影矩阵（对称视锥：r = −l、t = −b）
+// 约定：列向量、右手系、相机朝 −z、NDC 为 [−1,1]
+Mat4 perspective(float fovY, float aspect, float n, float f) {
+    float t = n * std::tan(fovY * 0.5f);   // 上半高
+    float r = t * aspect;                  // 半宽
+    Mat4 M{};
+    M.m[0][0] = n / r;
+    M.m[1][1] = n / t;
+    M.m[2][2] = -(f + n) / (f - n);
+    M.m[2][3] = -2.0f * f * n / (f - n);
+    M.m[3][2] = -1.0f;                     // 关键：w = −z
+    return M;
+}
+
+// 正交投影矩阵
+Mat4 orthographic(float l, float r, float b, float t, float n, float f) {
+    Mat4 M{};
+    M.m[0][0] =  2.0f / (r - l);
+    M.m[1][1] =  2.0f / (t - b);
+    M.m[2][2] = -2.0f / (f - n);
+    M.m[0][3] = -(r + l) / (r - l);
+    M.m[1][3] = -(t + b) / (t - b);
+    M.m[2][3] = -(f + n) / (f - n);
+    M.m[3][3] =  1.0f;                     // 正交：w 保持 1
+    return M;
+}
+
+// 透视除法 + 视口变换（屏幕原点在左上、y 向下）
+// 参数 w/h 是视口尺寸（对应公式里的 w_vp/h_vp）；这里假设视口原点在 (0,0)
+Vec3 toScreen(const Vec4&amp; clip, int w, int h) {
+    // ① 透视除法：裁剪坐标 → NDC
+    float invW = 1.0f / clip.w;
+    float xn = clip.x * invW;      // 这就是公式里的 x_ndc
+    float yn = clip.y * invW;      // 这就是公式里的 y_ndc
+    float zn = clip.z * invW;      // 这就是公式里的 z_ndc
+
+    // ② 视口变换：NDC → 窗口像素
+    //    公式：x_win = (w_vp/2)·x_ndc + (x_vp + w_vp/2)
+    //    这里 x_vp = 0，所以：
+    float x_win = (w / 2.0f) * xn + (0.0f + w / 2.0f);
+
+    //    公式：y_win = (y_vp + h_vp/2) − (h_vp/2)·y_ndc     ← y 向下要翻转
+    //    这里 y_vp = 0，所以：
+    float y_win = (0.0f + h / 2.0f) - (h / 2.0f) * yn;
+
+    //    公式：z_win = ((d_far−d_near)/2)·z_ndc + (d_far+d_near)/2
+    //    默认 glDepthRange(0,1)，即 d_near = 0、d_far = 1，所以：
+    float z_win = ((1.0f - 0.0f) / 2.0f) * zn + ((1.0f + 0.0f) / 2.0f);
+
+    return { x_win, y_win, z_win };
+} // toScreen
+
+// ============================================================
+// 同一件事，工程里更常见的紧凑写法（结果完全相同）
+// ============================================================
+//
+//     (xn + 1) * 0.5 * w   与    (w/2)*xn + w/2   是同一个式子：
+//       (xn + 1) * 0.5 * w
+//     = xn*0.5*w + 1*0.5*w
+//     = (w/2)*xn + w/2                    ✓
+//
+//   y 那一行的减号不是笔误：
+//     (1 − yn) * 0.5 * h
+//     = h/2 − (h/2)*yn
+//     = (h/2) − (h/2)*yn                  ← 和公式的翻转版一致
+//
+//   紧凑写法的三个好处：
+//     ① [−1,1] → 先 +1 变 [0,2] → 再 ×0.5 变 [0,1] → 再 ×w 变像素，
+//        三步正好对应「归一化区间 → 像素区间」，读起来是一条流水线；
+//     ② 展开后是两次乘法，比「一乘一加」在某些架构上少一条指令；
+//     ③ 不用手写 w/2 这个常量，少一个抄错的机会。
+//
+//   代价是：它把「中心 + 缩放 × 偏移」这个几何含义藏起来了。
+//   先看懂上面逐字对应公式的版本，再回头看紧凑版就不会晕。</code></pre>
+
+<div class="callout pitfall">
+  <span class="tag">代码里的三个坑</span>
+  <ol>
+    <li><code>M.m[3][2] = -1</code> 这一行千万别漏——漏了透视除法就没有 <code>w</code>，画面会变成正交。</li>
+    <li><code>toScreen</code> 里 <code>(1 − yn)</code> 的减号是 y 翻转，漏了画面上下颠倒。</li>
+    <li><code>aspect</code> 只在 <code>r = t × aspect</code> 里出现一次。写错位置会让画面被横向拉伸。</li>
+  </ol>
+</div>
+
+<h3>逐项对照：公式 ↔ 紧凑代码</h3>
+
+<table>
+  <thead><tr><th>量</th><th>4.9 节公式（x_vp=y_vp=0）</th><th>紧凑代码</th><th>展开验证</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>x_win</td>
+      <td><code>(w/2)·xn + w/2</code></td>
+      <td><code>(xn + 1) * 0.5 * w</code></td>
+      <td><code>= xn·0.5w + 0.5w</code> ✓ 相同</td>
+    </tr>
+    <tr>
+      <td>y_win</td>
+      <td><code>h/2 − (h/2)·yn</code>（翻转版）</td>
+      <td><code>(1 − yn) * 0.5 * h</code></td>
+      <td><code>= h/2 − 0.5h·yn</code> ✓ 相同</td>
+    </tr>
+    <tr>
+      <td>z_win</td>
+      <td><code>0.5·zn + 0.5</code>（d_near=0, d_far=1）</td>
+      <td><code>(zn + 1) * 0.5</code></td>
+      <td><code>= 0.5·zn + 0.5</code> ✓ 相同</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="callout key">
+  <span class="tag">结论</span>
+  <p>三行<strong>全部等价</strong>，差别只在「怎么分组」。<code>(x + 1) * 0.5</code> 这种写法是先把 <code>[−1,1]</code> 平移到 <code>[0,2]</code>、再缩到 <code>[0,1]</code>、最后乘像素尺寸——它把「归一化区间 → 像素区间」拆成了三步，读起来是一条流水线，但把「中心 + 缩放 × 偏移」这个几何含义藏起来了。</p>
+  <p><strong>唯一真正的差别是 y 的符号</strong>：公式默认 y 向上（<code>+ (h/2)·yn</code>），代码面向 y 向下的屏幕，所以变成 <code>− (h/2)·yn</code>。这不是写法问题，是坐标系方向问题。</p>
+</div>
+
+<h2>4.13 英文：这一站的词</h2>
+
+<table class="vocab">
+  <thead><tr><th>English</th><th>中文</th></tr></thead>
+  <tbody>
+    <tr><td>projection transformation</td><td>投影变换</td></tr>
+    <tr><td>perspective projection</td><td>透视投影</td></tr>
+    <tr><td>orthographic / parallel projection</td><td>正交 / 平行投影</td></tr>
+    <tr><td>projector</td><td>投射线</td></tr>
+    <tr><td>vanishing point</td><td>灭点</td></tr>
+    <tr><td>pinhole camera model</td><td>针孔相机模型</td></tr>
+    <tr><td>image plane</td><td>成像面</td></tr>
+    <tr><td>near / far clipping plane</td><td>近 / 远裁剪面</td></tr>
+    <tr><td>frustum</td><td>视锥</td></tr>
+    <tr><td>perspective divide</td><td>透视除法</td></tr>
+    <tr><td>NDC (normalized device coordinates)</td><td>归一化设备坐标</td></tr>
+    <tr><td>viewport transformation</td><td>视口变换</td></tr>
+    <tr><td>field of view (fov)</td><td>视场角</td></tr>
+    <tr><td>focal length</td><td>焦距</td></tr>
+    <tr><td>aperture</td><td>光圈 / 针孔</td></tr>
+    <tr><td>aspect ratio</td><td>宽高比</td></tr>
+  </tbody>
+</table>
+
+<h2>4.14 考点速查表</h2>
+
+<table>
+  <thead><tr><th>问题</th><th>答题要点（考场上直接写这几句）</th></tr></thead>
+  <tbody>
+    <tr><td>平行投影与透视投影的区别？</td><td>投射线是否互相平行；透视有近大远小和灭点。</td></tr>
+    <tr><td>透视的本质是什么？</td><td>除以深度：<code>x_p = n·x_e/(−z_e)</code>。用齐次 <code>w_c = −z_e</code> 把除法推迟到矩阵之后。</td></tr>
+    <tr><td>透视矩阵的 A、B 怎么求？</td><td>由 <code>z = −n ↦ −1</code>、<code>z = −f ↦ +1</code> 两个约束解线性方程，得 <code>A = −(f+n)/(f−n)</code>、<code>B = −2fn/(f−n)</code>。</td></tr>
+    <tr><td>透视矩阵最后一行是什么？为什么？</td><td><code>(0,0,−1,0)</code>，乘出来 <code>w = −z_e</code>，让透视除法有得除。</td></tr>
+    <tr><td>正交矩阵最后一行？</td><td><code>(0,0,0,1)</code>，<code>w</code> 保持 1，不做透视除法。</td></tr>
+    <tr><td>NDC 是什么？</td><td>裁剪坐标除以 w 后的坐标，落在 <code>[−1,1]³</code> 立方体内，与屏幕分辨率无关。</td></tr>
+    <tr><td>视口变换怎么做？</td><td><code>x_win = (w_vp/2)x_ndc + (x_vp + w_vp/2)</code>；y 向上时 <code>y_win = (h_vp/2)y_ndc + (y_vp + h_vp/2)</code>，y 向下时改成 <code>(y_vp+h_vp/2) − (h_vp/2)y_ndc</code>。注意 <code>x_vp/w_vp</code> 是视口原点和尺寸，不是点的坐标。</td></tr>
+    <tr><td>视场角与焦距什么关系？</td><td>反比：焦距越长视场角越小（望远），焦距越短视场角越大（广角）；<code>tan(θ/2) = r/n</code>。</td></tr>
+    <tr><td>视口变换里 <code>x_win</code> 和 <code>x_vp</code> 分别是什么？</td><td><code>x_win</code> 是最终落在屏幕上的像素坐标；<code>x_vp</code> 是视口左下角在窗口里的位置（<code>glViewport</code> 第一个参数）。<code>x_win</code> 的下标 w 是 window 的缩写，不是宽度。</td></tr>
+    <tr><td>光圈变大为什么会模糊？</td><td>孔有直径，一个物点在成像面上摊成一小片（light beam footprint），相邻物点的光斑重叠就糊了。</td></tr>
+    <tr><td>怎么判断点在视锥内？</td><td>裁剪坐标下 <code>|x|≤w、|y|≤w、|z|≤w</code>；或在 NDC 下三个分量都在 <code>[−1,1]</code>。</td></tr>
+    <tr><td>完整管线的矩阵顺序？</td><td><code>M_proj·M_view·M_model</code>（列向量约定，从右往左作用），之后除以 w 得 NDC，再视口映射到像素。</td></tr>
+  </tbody>
+</table>
+
+<h2>4.15 自测</h2>
+
+<div class="quiz">
+  <p class="q">Q1. 透视投影与平行投影最本质的区别是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">投影面与几根坐标轴相交</button>
+    <button class="opt" data-correct="0">投射线是否垂直于投影面</button>
+    <button class="opt" data-correct="1">投射线彼此之间是否平行</button>
+    <button class="opt" data-correct="0">线段是否按同一比例缩放</button>
+  </div>
+  <div class="fb">「投射线是否垂直于投影面」是<strong>正投影 vs 斜投影</strong>的区别，两者都属于平行投影，不是本题问的本质区别。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q2. n = 1、点 P = (2, 1, −4)，透视投影后落到像平面哪里？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">(2.00, 1.00)</button>
+    <button class="opt" data-correct="1">(0.50, 0.25)</button>
+    <button class="opt" data-correct="0">(1.00, 0.50)</button>
+    <button class="opt" data-correct="0">(0.25, 0.13)</button>
+  </div>
+  <div class="fb"><code>x_p = n·x/(−z) = 1×2/4 = 0.5</code>，<code>y_p = 1×1/4 = 0.25</code>。距离翻倍，尺寸减半。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q3. 透视投影矩阵的 A 和 B（n = 0.1、f = 100）是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">A ≈ −1.002，B ≈ −0.200</button>
+    <button class="opt" data-correct="0">A ≈ +1.002，B ≈ +0.200</button>
+    <button class="opt" data-correct="0">A ≈ −0.998，B ≈ −0.100</button>
+    <button class="opt" data-correct="0">A ≈ −1.002，B ≈ −2.000</button>
+  </div>
+  <div class="fb"><code>A = −(f+n)/(f−n) = −100.1/99.9 ≈ −1.002</code>；<code>B = −2fn/(f−n) = −20/99.9 ≈ −0.200</code>。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q4. 透视投影矩阵的最后一行是什么？为什么？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">(0,0,0,1)，保证 w 恒为 1</button>
+    <button class="opt" data-correct="1">(0,0,−1,0)，让 w 等于 −z</button>
+    <button class="opt" data-correct="0">(0,0,1,0)，让 w 等于 +z</button>
+    <button class="opt" data-correct="0">(1,1,1,1)，让四分量一起缩放</button>
+  </div>
+  <div class="fb">这一行乘出来 <code>w_c = −z_e</code>，透视除法才有得除。正交投影则保持 <code>(0,0,0,1)</code>。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q5. 相机在原点朝 −z，n=1、f=3，窗口宽 4 高 3。哪个点在视锥外？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">[−1, 2, −1]</button>
+    <button class="opt" data-correct="0">[−1, 0, −2]</button>
+    <button class="opt" data-correct="0">[0, 3, −3]</button>
+    <button class="opt" data-correct="0">[2, 0, −2]</button>
+  </div>
+  <div class="fb"><code>z=−1</code> 处只允许 <code>|y|≤1.5</code>，而它的 <code>y=2</code>，超了。它的 NDC y = 1.333 &gt; 1。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q6. 为什么必须先做透视除法再光栅化？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">因为不做除法深度值会超出范围</button>
+    <button class="opt" data-correct="1">因为不做除法就没有近大远小</button>
+    <button class="opt" data-correct="0">因为不做除法颜色会算错</button>
+    <button class="opt" data-correct="0">因为不做除法三角形无法裁剪</button>
+  </div>
+  <div class="fb">透视的全部效果就来自「除以深度」。不做除法，所有深度上的点都按同样比例落在屏幕上，等于退化成正交投影。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q7. 焦距从 50mm 换到 100mm，视场角和画面装下的东西怎么变？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">视场角变大，装下的东西变多</button>
+    <button class="opt" data-correct="1">视场角变小，装下的东西变少</button>
+    <button class="opt" data-correct="0">视场角不变，只是画面变亮</button>
+    <button class="opt" data-correct="0">视场角变小，装下的东西变多</button>
+  </div>
+  <div class="fb">焦距与视场角<strong>成反比</strong>：焦距翻倍 → 视场角减半 → 看到的是更「望远」的一小块。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q8. 屏幕原点在左上、y 向下时，视口变换里 y 应该怎么写？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">y_w = (h/2)·y_ndc + (y + h/2)</button>
+    <button class="opt" data-correct="1">y_w = (y + h/2) − (h/2)·y_ndc</button>
+    <button class="opt" data-correct="0">y_w = h·y_ndc + y</button>
+    <button class="opt" data-correct="0">y_w = (h/2)·y_ndc − y</button>
+  </div>
+  <div class="fb">y 向下要<strong>翻转</strong>：NDC 的 +1（上方）应落到屏幕 y 较小的位置。写错会导致画面上下颠倒。</div>
+</div>
+
+<div class="callout summary">
+  <span class="tag">本课小结</span>
+  <ol>
+    <li><strong>投影</strong>把相机坐标压成裁剪坐标；两种：平行投影（投射线平行）与透视投影（投射线汇聚，有灭点）。</li>
+    <li><strong>透视的本质是除以深度</strong>：<code>x_p = n·x_e/(−z_e)</code>，来自针孔相机的相似三角形。</li>
+    <li>把 <code>[l,r]</code> 线性映到 <code>[−1,1]</code> 得 <code>x_n = 2x_p/(r−l) − (r+l)/(r−l)</code>；代进 <code>x_p</code> 后发现分子分母都是线性组合，分母 <code>−z_e</code> 正好当 <code>w</code>。</li>
+    <li>深度方向用<strong>两点定标</strong>解出 <code>A = −(f+n)/(f−n)</code>、<code>B = −2fn/(f−n)</code>。</li>
+    <li>透视矩阵最后一行 <code>(0,0,−1,0)</code>；正交矩阵最后一行 <code>(0,0,0,1)</code>。</li>
+    <li><strong>透视除法</strong>：裁剪坐标 ÷ w → NDC ∈ <code>[−1,1]³</code>，与分辨率无关。</li>
+    <li><strong>视口变换</strong>把 NDC 拉到像素；<strong>y 方向最容易翻错</strong>。</li>
+    <li>视锥判据：<code>|x|≤w、|y|≤w、|z|≤w</code>（裁剪空间），或三分量都在 <code>[−1,1]</code>（NDC）。</li>
+    <li>视场角与焦距反比；<code>tan(θ/2) = r/n</code>。</li>
+  </ol>
+</div>
+
+<a class="next-card" href="0005-clipping.html">
+  <span class="label">下一课 · 第 5 课</span>
+  <strong>裁剪：投影之后、光栅化之前的那一刀</strong>
+  <p style="margin:8px 0 0;color:var(--ink-2);font-size:15px">Cohen-Sutherland、Liang-Barsky、Sutherland-Hodgman、Weiler-Atherton，以及三维视锥裁剪的六个平面。</p>
+</a>
+
+<p class="footer-note">有任何一点没落地——比如「为什么分母偏偏是 −z_e」「A 和 B 怎么想到用两点定标」——直接在对话里问我。下一课见。</p>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/matrix.js"></script>
+<script src="../assets/frustum-demo.js"></script>
+</body>
+</html>

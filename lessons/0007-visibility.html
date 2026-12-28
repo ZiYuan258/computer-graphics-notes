@@ -1,0 +1,1686 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第 7 课 · 可见性：谁挡住了谁</title>
+<link rel="stylesheet" href="../assets/teach.css">
+<style>
+/* 第 7 课专用（不污染别的课） */
+.demo.stack { display: block; }
+.demo.stack .controls { margin-top: 14px; }
+.demo .controls input[type="range"] { display: block; margin: 4px 0 0; max-width: 100%; }
+.vis-pair { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; }
+.vis-pair figure { margin: 0; flex: 1 1 250px; max-width: 300px; }
+.vis-pair canvas { width: 100%; height: auto; }
+.vis-title { font-family: var(--sans); font-size: 13px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; text-align: center; }
+.demo button {
+  font-family: var(--sans); font-size: 13px; padding: 7px 11px; border-radius: 6px;
+  border: 1px solid var(--rule); background: #fffdf8; color: var(--ink); cursor: pointer;
+}
+.demo button:hover { border-color: var(--accent); color: var(--accent); }
+.demo .controls .val { color: var(--accent); font-family: var(--mono); }
+.alpha-results { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0 0; }
+.alpha-box { background: #fffdf8; border: 1px solid var(--rule); border-radius: 7px; padding: 9px 10px; font-family: var(--sans); font-size: 13px; }
+.alpha-swatch { height: 48px; border-radius: 5px; border: 1px solid var(--rule); margin: 6px 0; }
+.alpha-box code { font-size: 11px; }
+.vis-note { font-family: var(--sans); font-size: 13px; color: var(--ink-3); }
+.keep-case { text-transform: none; }
+/* 7.10+ 新词速查卡 */
+.jargon { display: grid; gap: 10px; margin-top: 8px; }
+.jitem { background: #fffdf8; border: 1px solid var(--rule); border-radius: 7px; padding: 9px 12px; font-size: 15px; line-height: 1.6; color: var(--ink); }
+.jitem b { color: var(--ink); margin-right: 6px; }
+.jitem .jen { font-style: italic; color: var(--ink-3); font-size: 13px; margin-left: 4px; font-family: Georgia, "Times New Roman", serif; }
+.jitem em { font-style: normal; color: inherit; }
+.formula pre.mat { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 7.9 数学排版：原生 MathML + 题注 */
+.mathblock {
+  background: var(--paper-2);
+  border-radius: 8px;
+  padding: 12px 16px 14px;
+  margin: 18px 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.mathblock.keybox { background: #eef3f8; border-left: 4px solid var(--blue); border-radius: 0 8px 8px 0; padding-left: 16px; }
+.mathlabel {
+  display: block;
+  font-family: var(--sans);
+  font-size: 12px;
+  letter-spacing: .04em;
+  color: var(--ink-3);
+  margin-bottom: 4px;
+  text-align: center;
+}
+.mathblock math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math, serif; font-size: 1.08em; color: var(--ink); }
+.mathblock math[display="block"] { margin: 4px auto; }
+.mathblock mtext { font-family: var(--sans); font-size: .78em; color: var(--ink-2); }
+.mathnote { font-size: 15px; color: var(--ink-2); margin: -8px 0 16px; font-family: var(--sans); }
+var { font-style: italic; font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; }
+math.inline { font-family: "Cambria Math", "STIX Two Math", math, serif; font-size: 1.04em; white-space: nowrap; }
+table.notation td:first-child { white-space: nowrap; font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; font-style: italic; }
+@media (max-width: 640px) {
+  .alpha-results { grid-template-columns: 1fr; }
+  .mathblock { padding: 10px 8px 12px; }
+  .mathblock math { font-size: .92em; }
+  .mathlabel { text-align: left; }
+  table.notation { font-size: 13px; }
+  table { font-size: 14px; }
+  table th, table td { overflow-wrap: anywhere; word-break: break-word; }
+  table.vocab td:first-child { white-space: normal; }
+  p code, li code, td code { overflow-wrap: anywhere; }
+}
+</style>
+</head>
+<body>
+<main>
+
+<nav class="course-nav">
+  <a href="../index.html">课程主页</a>
+  <a href="0006-rasterization.html">上一课</a>
+  <a href="0008-lighting.html">下一课</a>
+  <a href="../reference/glossary.html">术语表</a>
+</nav>
+
+<p class="eyebrow">第 7 课 · ④ 之后 · Visibility / Hidden-Surface Removal</p>
+<h1>可见性：谁挡住了谁</h1>
+<p class="subtitle">光栅化解决了「三角形覆盖了哪些像素」，这一课解决「同一个像素被好几个三角形覆盖，最后留谁的颜色」。覆盖笔记第 7 章后段、老师课件《第 7 章 消隐》的全部知识点、代码与算例；读完这一页，不需要再翻 PPT 或笔记。</p>
+
+<div class="callout motivation">
+  <span class="tag">Motivation · 屏幕只有一个颜色</span>
+  <p>光栅化给你一张「每个三角形占用哪些像素」的清单。可帧缓冲每个像素只有一个颜色格子——<strong>后写的会盖掉先写的</strong>。如果远处物体的三角形恰好晚于近处物体绘制，它就会「穿过」前面的物体，露在屏幕上。这不是精度问题，是<strong>顺序问题</strong>。</p>
+  <p>本课只围绕一个问题：<strong>对屏幕上的每个像素，最后应该留下哪个表面的颜色？</strong> 答案有三条路：先看面朝不朝你（背面剔除）、给面排个先后（画家算法）、每像素记住目前最近的深度（Z-Buffer）。</p>
+</div>
+
+<div class="pipeline">
+  <div class="stage"><b>① 建模变换</b><span class="en">Modeling</span>模型 → 世界</div>
+  <div class="arrow">→</div>
+  <div class="stage"><b>② 取景</b><span class="en">Viewing</span>世界 → 相机</div>
+  <div class="arrow">→</div>
+  <div class="stage"><b>③ 投影 + 裁剪</b><span class="en">Projection / Clipping</span>相机 → NDC</div>
+  <div class="arrow">→</div>
+  <div class="stage"><b>④ 光栅化</b><span class="en">Rasterization</span>三角形 → 片元</div>
+  <div class="arrow">→</div>
+  <div class="stage"><b>可见性</b><span class="en">Visibility</span>深度测试 / 混合</div>
+  <div class="pipe-break"></div>
+  <div class="arrow">→</div>
+  <div class="stage compact"><b>⑤ 着色输出</b><span class="en">Shading</span>最终颜色</div>
+</div>
+
+<p>可见性是「光栅化之后、颜色写进帧缓冲之前」的那道关卡。实际 GPU 把背面剔除放在几何处理的末尾、把深度测试放在输出合并里；画家算法则通常在应用层由程序先决定绘制顺序。下一节的四阶段流水线会给出准确定位。</p>
+
+<h2>7.1 先立一个贯穿全课的例子</h2>
+
+<p>后面的每个数字都可以用同一套参数复核：</p>
+
+<table>
+  <thead><tr><th>项目</th><th>取值</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>相机 eye</td><td><code>(0, 0, 40)</code></td><td>在 +z 轴上，朝原点看</td></tr>
+    <tr><td>看向 center / 上方向 up</td><td><code>(0, 0, 0)</code> / <code>(0, 1, 0)</code></td><td>相机右手系，朝 −z</td></tr>
+    <tr><td>立方体</td><td>边长 20，中心在原点</td><td>8 个顶点坐标都是 <code>±10</code></td></tr>
+    <tr><td>近 / 远裁剪面 n, f</td><td><code>20 / 60</code></td><td>相机坐标里的正深度：Z ∈ [20, 60]</td></tr>
+    <tr><td>视场角 fov</td><td><code>90°</code></td><td>上下张角 90°，纵横比 1:1</td></tr>
+    <tr><td>屏幕</td><td><code>64 × 64</code> 像素</td><td>小一点，方便手算像素数</td></tr>
+  </tbody>
+</table>
+
+<div class="callout pitfall">
+  <span class="tag">贯穿全课的坐标约定 · 先读这一段</span>
+  <p>相机看 <strong>−z</strong> 方向，所以相机坐标里物体在<strong>前方</strong>时 <code>z_cam &lt; 0</code>。例如 <code>z_cam = −30</code> 表示「眼睛前方 30」。正数 <code>Z = −z_cam</code> 表示沿视线轴的<strong>深度（轴向距离）</strong>，它的取值范围是 <code>[n, f] = [20, 60]</code>。</p>
+  <p>NDC 的 x、y、z 都在 <code>[−1, 1]</code>，y 向上、z 越大越远；屏幕像素坐标的 y 向下。<strong>一个公式里只允许出现一套坐标</strong>：要么全是数学/NDC（y 向上），要么全是屏幕像素（y 向下），不要混着代。</p>
+</div>
+
+<h3>7.1.1 七张「坐标护照」</h3>
+
+<table>
+  <thead><tr><th>空间</th><th>怎么到这一步</th><th>这个空间里的数</th><th>y 轴</th></tr></thead>
+  <tbody>
+    <tr><td>模型坐标 object / model</td><td>顶点一开始的原始数据</td><td>任意，看建模</td><td>看建模</td></tr>
+    <tr><td>世界坐标 world</td><td>乘建模矩阵 M<sub>model</sub></td><td>场景统一的一套尺子</td><td>本课 +y 向上</td></tr>
+    <tr><td>相机坐标 eye / camera</td><td>乘取景矩阵 M<sub>view</sub>：原点搬到相机，相机朝 −z</td><td>前方点 z<sub>cam</sub> &lt; 0</td><td>向上</td></tr>
+    <tr><td>裁剪坐标 clip</td><td>乘投影矩阵 M<sub>proj</sub>，<strong>故意先不除 w</strong></td><td>齐次四元组 (x, y, z, w)</td><td>向上</td></tr>
+    <tr><td>归一化设备坐标 NDC</td><td>前三个分量分别除以 w</td><td>[−1, 1]³</td><td>向上</td></tr>
+    <tr><td>屏幕连续坐标 screen</td><td>视口变换：NDC 线性映射到 [0,W]×[0,H]，y 翻转</td><td>连续实数</td><td><strong>向下</strong></td></tr>
+    <tr><td>像素索引 integer pixel</td><td>对屏幕连续坐标取整（floor）</td><td>整数 (列, 行)，0 ≤ i &lt; W</td><td>向下</td></tr>
+  </tbody>
+</table>
+
+<p>同一个 3D 点，在这些空间里会变成<strong>不同的数</strong>。写坐标时一定要带上空间名：不写「z = −30」，而写「相机坐标里 z = −30」；不写「(42, 21)」，而写「屏幕像素索引 (42, 21)」。</p>
+
+<h2>7.2 一颗顶点走完全程：P = (10, 10, 10)</h2>
+
+<p>取立方体右前上角（模型坐标也是世界坐标，因为没有平移旋转）。它一路的值：</p>
+
+<table>
+  <thead><tr><th>空间</th><th>值</th><th>一句话读法</th></tr></thead>
+  <tbody>
+    <tr><td>模型 / 世界坐标</td><td><code>(10, 10, 10)</code></td><td>立方体的右前上角</td></tr>
+    <tr><td>相机坐标</td><td><code>(10, 10, −30)</code></td><td>相机右前上方，前方 30</td></tr>
+    <tr><td>裁剪坐标</td><td><code>(10, 10, 0, 30)</code></td><td>还没除 w，w = 30 存着深度</td></tr>
+    <tr><td>NDC</td><td><code>(0.3333, 0.3333, 0)</code></td><td>偏右偏上，深度在中间</td></tr>
+    <tr><td>屏幕连续坐标</td><td><code>(42.67, 21.33)</code></td><td>x 向右、y 向下</td></tr>
+    <tr><td>像素索引</td><td><code>(42, 21)</code></td><td>第 21 行、第 42 列（都从 0 数）</td></tr>
+  </tbody>
+</table>
+
+<p>逐步算一遍。这个相机只是把原点搬到 (0,0,40)，所以取景矩阵是平移：<code>P_cam = P_world − eye = (10, 10, −30)</code>。它的深度在 [20, 60] 内，所以在视锥内。</p>
+
+<p><strong>投影。</strong> 近平面 n = 20，远平面 f = 60，上下左右张角都是 90°，纵横比 1，所以 <code>r = t = n·tan(fov/2) = 20</code>。透视投影矩阵：</p>
+
+<div class="mateq">
+  <div class="matrow" data-label="M_proj =" data-matrix="
+    n/r   0     0             0;
+    0     n/t   0             0;
+    0     0     -(f+n)/(f-n)  -2fn/(f-n);
+    0     0     -1            0
+  "></div>
+</div>
+
+<p>代入 r = t = n = 20、f = 60：<code>n/r = 1</code>，<code>−(f+n)/(f−n) = −80/40 = −2</code>，<code>−2fn/(f−n) = −2400/40 = −60</code>。于是</p>
+
+<div class="formula"><pre class="mat">x_clip = x_cam = 10
+y_clip = y_cam = 10
+z_clip = −2·z_cam − 60 = −2(−30) − 60 = 0
+w_clip = −z_cam = 30</pre></div>
+
+<p>透视除法：<code>x_ndc = 10/30 = 0.3333</code>，<code>y_ndc = 10/30 = 0.3333</code>，<code>z_ndc = 0/30 = 0</code>。视口变换（W = H = 64）把 [−1,1] 映到 [0,64]，<strong>并且把 y 翻向下</strong>：</p>
+
+<div class="formula"><pre class="mat">x_screen = (x_ndc + 1)·W/2 = 1.3333 × 32 = 42.67
+y_screen = (1 − y_ndc)·H/2 = 0.6667 × 32 = 21.33</pre></div>
+
+<p>像素格子 <code>(i, j)</code> 占屏幕方块 <code>[i,i+1] × [j,j+1]</code>。所以 42.67 落在列号 42，21.33 落在行号 21；<strong>不是</strong>「第 43 列」。下标从 0 数、第几个从 1 数，别混。</p>
+
+<div class="callout key">
+  <span class="tag">这个例子的深度公式要背熟</span>
+  <p>把上面对齐到 z：<code>z_ndc = z_clip / w_clip = (A·z_cam + B)/(−z_cam)</code>，其中 A = −2，B = −60。于是</p>
+  <div class="formula"><pre class="mat">z_ndc = (−2 z_cam − 60) / (−z_cam) = 2 + 60/z_cam = 2 − 60/Z</pre></div>
+  <p>近平面 Z = 20 → z_ndc = −1；远平面 Z = 60 → z_ndc = +1。本例里 z_cam = −30 → 0；−40 → 0.5；−50 → 0.8。本课的 NDC 深度<strong>越大越远</strong>（OpenGL 风格的 [−1,1] 深度范围）。</p>
+</div>
+
+<h3>7.2.1 帧缓冲长什么样</h3>
+
+<p>帧缓冲 Frame Buffer 是一维内存，只是我们心里按二维来读：每像素 4 字节（RGBA 各 8 位），<code>pixels[y * W + x]</code> 是第 y 行、第 x 列的颜色。跳过前面 y 整行（每行 W 个），再走 x 格，就是 <code>y*W + x</code>。本章后面还要再开一个<strong>同样大小的深度缓冲</strong>，也是这个下标。</p>
+
+<p>课程框架的光栅化接口（第 2、3 章我们写的就是它）：</p>
+<pre><code>// 输入两个端点或一组多边形顶点，输出近似图元覆盖的像素
+void rasterize_line(Vec2f p1, Vec2f p2, int W, int H, std::vector&lt;Vec2i&gt;&amp; out);
+void rasterize_polygon(const std::vector&lt;Vec2f&gt;&amp; verts, int W, int H,
+                       std::vector&lt;Vec2i&gt;&amp; out);</code></pre>
+<p class="vis-note">上面只是示意签名，重点在「输入顶点坐标、输出被覆盖的像素列表」。老师课件里实际写成二参数的 <code>rasterize_polygon(vlist, result)</code>，W、H 是全局变量或另有默认值；参数个数不同不影响理解。</p>
+<p>本课不关心「怎么填」，只关心「往这个像素写颜色的时候，谁有资格写」。</p>
+
+<h2>7.3 光栅器怎样逐像素判「在不在三角形里」：边函数</h2>
+
+<p>扫描线填充是<strong>按行</strong>的：一条线一条线来，天然串行。但 GPU 有几千个核心，它希望每个像素<strong>独立算、不依赖别人</strong>。这就是<strong>边函数 Edge Function</strong>（也叫 Pineda 方法，Pineda 1988）。</p>
+
+<div class="callout pitfall">
+  <span class="tag">本节坐标：只有屏幕像素坐标</span>
+  <p>这里的 x、y 全部是屏幕连续坐标（单位像素，原点左上，x 向右，<strong>y 向下</strong>）。像素 <code>(i,j)</code> 占 <code>[i,i+1]×[j,j+1]</code>，<strong>中心在 (i+0.5, j+0.5)</strong>。本节不再出现 NDC 或相机坐标。</p>
+</div>
+
+<h3>7.3.1 定义：一条边定义一个“在哪一侧”的函数</h3>
+
+<p>一条直线把平面分成两半；三角形是三条直线围成的，所以「在三角形里」＝「同时在三条直线的<strong>同一侧</strong>」。看有向边 a→b 和待判点 p：</p>
+
+<div class="formula"><pre class="mat">E_ab(p) = (x_b − x_a)(y_p − y_a) − (y_b − y_a)(x_p − x_a)
+        = (v_b − v_a) × (p − v_a)   ← 二维叉积的 z 分量
+        = (y_a − y_b)·x_p + (x_b − x_a)·y_p
+          + (x_a y_b − x_b y_a)   ← 展开成平面方程</pre></div>
+
+<p>顺序不能反：是<strong>边向量在前、起点到待判点的向量在后</strong>，不是 p−a 在前。两者只差一个负号；写反会让整个三角形「里面全变成外面」。</p>
+
+<p>符号的几何意义：在数学坐标（y 向上）里，叉积 <code>&gt; 0</code> 表示 p 在有向边 a→b 的<strong>左侧</strong>。可是屏幕坐标 y 向下，同一个公式、同一组数，<code>&gt; 0</code> 就变成视觉上的<strong>右侧</strong>。所以本课后面<strong>不说左/右/顺/逆</strong>，只说「与 2S 同号」。</p>
+
+<h3>7.3.2 三条边一起看：与有向面积 2S 同号就算覆盖</h3>
+
+<p>按 v<sub>0</sub>→v<sub>1</sub>→v<sub>2</sub> 绕一圈，三条边对应 E<sub>01</sub>、E<sub>12</sub>、E<sub>20</sub>。取参照数</p>
+
+<div class="formula"><pre class="mat">2S = E_01(v_2)   ← 有向面积的两倍，符号记录绕序
+恒等式（对平面上任意 p 都成立）：E_01(p) + E_12(p) + E_20(p) = 2S</pre></div>
+
+<div class="callout key">
+  <span class="tag">唯一要记的判据</span>
+  <p><strong>三个 E 都与 2S 同号（0 算同号） ⇔ 点 p 被这个三角形覆盖。</strong></p>
+  <p>如果 2S &gt; 0，就是三个都 ≥ 0；如果 2S &lt; 0，就是三个都 ≤ 0。顶点顺序反了，2S 和三个 E 一起变号，判据照样成立，这叫<strong>自适应绕序</strong>。所以不能写死「全为正」。</p>
+</div>
+
+<p>为什么够了？如果三个数都 ≥ 0，p 就在三条边的「同一侧」。为什么只判与 2S 同号不用管绕序？因为 E<sub>01</sub>(v<sub>2</sub>) = 2S 已经把符号带上了。</p>
+
+<h3>7.3.3 手算例：每个数都自己加一遍</h3>
+
+<p>取屏幕坐标（y 向下）里的三角形：v<sub>0</sub>=(2.5,2.5)，v<sub>1</sub>=(10.5,2.5)，v<sub>2</sub>=(2.5,10.5)。代入定义，得三条边的函数：</p>
+
+<div class="formula"><pre class="mat">E_01 = 8(y − 2.5)
+E_12 = −8(y − 2.5) − 8(x − 10.5)
+E_20 = 8(x − 2.5)
+2S = E_01(v_2) = 8 × (10.5 − 2.5) = 64</pre></div>
+
+<table>
+  <thead><tr><th>测试点</th><th>E<sub>01</sub></th><th>E<sub>12</sub></th><th>E<sub>20</sub></th><th>三数之和</th><th>判定</th></tr></thead>
+  <tbody>
+    <tr><td>(4.5,4.5) = 像素 (4,4) 的中心</td><td>16</td><td>32</td><td>16</td><td>64</td><td>全正 → 内部</td></tr>
+    <tr><td>(9.5,9.5) = 像素 (9,9) 的中心</td><td>56</td><td>−48</td><td>56</td><td>64</td><td>有异号 → 外部</td></tr>
+    <tr><td>(6.5,2.5) = 像素 (6,2) 的中心</td><td>0</td><td>32</td><td>32</td><td>64</td><td>有一个 0 → 落在边上</td></tr>
+    <tr><td>(2.5,2.5) = 顶点 v<sub>0</sub></td><td>0</td><td>64</td><td>0</td><td>64</td><td>两个 0 → 落在顶点</td></tr>
+  </tbody>
+</table>
+
+<p>每一行的三个数加起来都正好是 2S = 64——<strong>这是最好的自查工具</strong>：如果某行不等于 2S，先怀疑坐标代错或 x/y 写反。注意像素中心是 <code>(4.5,4.5)</code> 不是 <code>(4,4)</code>，这就是取 +0.5 的原因。</p>
+
+<h3>7.3.4 同一公式，两套坐标，符号全反</h3>
+
+<table>
+  <thead><tr><th>坐标</th><th>三角形</th><th>测点 p</th><th>(E<sub>01</sub>, E<sub>12</sub>, E<sub>20</sub>)</th><th>2S</th><th>判定</th></tr></thead>
+  <tbody>
+    <tr><td>数学坐标（y 向上）</td><td>(0,0), (4,0), (0,3)</td><td>(1,1)</td><td>(4, 5, 3)</td><td>12</td><td>全正，内部</td></tr>
+    <tr><td>屏幕像素（y 向下，上下翻）</td><td>(0,3), (4,3), (0,0)</td><td>(1,2)</td><td>(−4, −5, −3)</td><td>−12</td><td>全负，内部</td></tr>
+  </tbody>
+</table>
+
+<p>画的是同一个三角形，数字一正一负。所以只记「内部三个正号」或「内部三个负号」换套坐标就全错；记「<strong>与 2S 同号</strong>」两套都对。</p>
+
+<h3>7.3.5 边函数顺手给出的：重心坐标</h3>
+
+<p>把三个边函数分别除以 2S，就得到<strong>重心坐标 Barycentric Coordinates</strong>。它们是屏幕空间里的线性插值权重：</p>
+
+<div class="formula"><pre class="mat">λ₀ = E_12(p) / 2S      ← v₀ 的权重（下标错开了：对边 v₁v₂）
+λ₁ = E_20(p) / 2S      ← v₁ 的权重
+λ₂ = E_01(p) / 2S      ← v₂ 的权重
+λ₀ + λ₁ + λ₂ = 1 ,    p = λ₀v₀ + λ₁v₁ + λ₂v₂</pre></div>
+
+<p>代入 (4.5,4.5)：λ<sub>0</sub>=32/64=0.5，λ<sub>1</sub>=16/64=0.25，λ<sub>2</sub>=16/64=0.25。在 v<sub>0</sub> 处 λ<sub>0</sub>=1、另两个为 0 ✓。老师课件拼图里的重心坐标公式就是这套东西：<code>λ_A = E_BC(p)/E_BC(A)</code>，而 E<sub>BC</sub>(A)=2S——用边函数写比分式行列式更不容易抄错。</p>
+
+<div class="callout pitfall">
+  <span class="tag">下标别对错：λ₀ 配 v₀，但配的是「对边」的 E</span>
+  <p>λ<sub>0</sub> 是顶点 v<sub>0</sub> 的权重，但它等于 E<sub>12</sub>/2S（v<sub>0</sub> 的<strong>对边</strong> v<sub>1</sub>v<sub>2</sub>）。如果写成 λ<sub>0</sub>=E<sub>01</sub>/2S，在 v<sub>0</sub> 处会得 0 而不是 1。7.9 做深度插值时这个下标最容易错，一旦对调就会插出假的深度。</p>
+</div>
+
+<h3>7.3.6 代码</h3>
+
+<pre><code>// 边函数：E(a,b,p) = (b−a) × (p−a) 的 z 分量，屏幕坐标 y 向下
+float edge(Vec2f a, Vec2f b, float px, float py) {
+    return (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x);
+}
+
+// 三角形覆盖判定：三个边函数与 2S 同号即覆盖（兼容两种绕序）
+bool covers(Vec2f v0, Vec2f v1, Vec2f v2, int x, int y) {
+    float px = x + 0.5f;   // 取像素中心，不是左上角
+    float py = y + 0.5f;
+    float e0 = edge(v0, v1, px, py);   // E01
+    float e1 = edge(v1, v2, px, py);   // E12
+    float e2 = edge(v2, v0, px, py);   // E20
+    float area2 = edge(v0, v1, v2.x, v2.y);   // 2S
+    if (area2 == 0.0f) return false;            // 退化三角形：面积为 0，跳过
+
+    bool allPos = (e0 &gt;= 0.0f &amp;&amp; e1 &gt;= 0.0f &amp;&amp; e2 &gt;= 0.0f);
+    bool allNeg = (e0 &lt;= 0.0f &amp;&amp; e1 &lt;= 0.0f &amp;&amp; e2 &lt;= 0.0f);
+    return (area2 &gt; 0.0f) ? allPos : allNeg;
+}</code></pre>
+
+<p>把全正和全负都算内（<code>allPos || allNeg</code>）在本三角形上也等价：三个数同号时它们的和 2S 也同号，不可能出现「2S 正、三个全负」。但写成上面的显式版本，能看出「与 2S 同号」的意图。</p>
+
+<div class="callout summary">
+  <span class="tag">真实硬件的补丁：左上规则 Top-Left Rule</span>
+  <p>相邻两个三角形共边时，上面的 <code>covers()</code> 把边上的像素 <strong>算在两边</strong>，会重画一次。通用做法叫<strong>左上规则 top-left rule</strong>：在屏幕坐标下，按绕序约定，<code>E=0</code> 的样本只在边是「上边」或「左边」时归这个三角形，保证共享边/共享顶点恰好归一个三角形。做练习可以先不管；写正式光栅器必须补，否则半透明混合时边缘会偏亮、深度相等时也可能出缝。浮点判断边界用精确的 0 不可靠，工业实现常用整数/定点数或固定的 tie-break。</p>
+</div>
+
+<h2>7.4 一个面看不见，三种原因</h2>
+
+<table>
+  <thead><tr><th>为什么看不见</th><th>术语</th><th>用什么解决</th><th>在哪一步</th></tr></thead>
+  <tbody>
+    <tr><td>根本不在视野内</td><td>视锥外 / 窗口外</td><td>裁剪（第 5 课）、视锥剔除</td><td>投影之后</td></tr>
+    <tr><td>面朝外、背对相机</td><td>背面 Back-facing</td><td>背面剔除 Back-face Culling</td><td>几何阶段</td></tr>
+    <tr><td>被别的物体挡住了</td><td>遮挡 Occlusion</td><td>消隐：Z-Buffer、画家算法、光线追踪、Warnock</td><td>片元阶段 / 应用层</td></tr>
+  </tbody>
+</table>
+
+<p>为什么遮挡要专门处理？n 个面都可能投到同一个像素，朴素做法是把每对面前后比较，O(n²)。三种实用方法都在绕开这个平方：背面剔除用一次点乘砍掉约一半的面；画家算法排一次序，用「后画盖先画」；Z-Buffer 不排序，每像素记一个当前最近值，来一个比一次。</p>
+
+<div class="callout intuition">
+  <span class="tag">三句话</span>
+  <p><strong>背面剔除看「朝向」；画家算法看「次序」；Z-Buffer 看「记忆」。</strong></p>
+</div>
+
+<h2>7.5 背面剔除 Back-Face Culling：先扔掉背对你的面</h2>
+
+<h3>7.5.1 直觉：法向与视线方向决定去留</h3>
+
+<p>先用立方体讲清楚「朝向」。对一个封闭、不透明的物体，一个面要么朝你、要么背着你。朝你的<strong>可能</strong>可见（还可能被别的挡住），背着你的<strong>一定</strong>看不见——因为物体另一侧挡着。既然肯定看不见，何必还去光栅化它？先删掉，后面的活就少了一半。老师课件的图就是三种情形：</p>
+
+<table>
+  <thead><tr><th>法向 n 与 c（相机→面片）的夹角</th><th>点积</th><th>结论</th></tr></thead>
+  <tbody>
+    <tr><td>同向（锐角）</td><td>n·c &gt; 0</td><td>背面 back face → 剔除</td></tr>
+    <tr><td>正好垂直</td><td>n·c = 0</td><td>侧对 edge-on → 投影成一条线，可丢</td></tr>
+    <tr><td>反向（钝角）</td><td>n·c &lt; 0</td><td>正面 front face → 保留</td></tr>
+  </tbody>
+</table>
+
+<h3>7.5.2 用我们的立方体算两个面</h3>
+
+<p>前面 Front（世界 z=+10，离相机最近）：外法向 n=(0,0,1)，取面上一点 v=(10,10,10)。相机在 eye=(0,0,40)：</p>
+
+<div class="formula"><pre class="mat">c = v − eye = (10,10,10) − (0,0,40) = (10,10,−30)
+c·n = (10,10,−30) · (0,0,1) = −30 &lt; 0   → 正面，保留</pre></div>
+
+<p>右面 Right（世界 x=+10）：外法向 n=(1,0,0)，取面上一点 v=(10,0,0)：</p>
+
+<div class="formula"><pre class="mat">c = (10,0,0) − (0,0,40) = (10,0,−40)
+c·n = (10,0,−40) · (1,0,0) = +10 &gt; 0   → 背面，剔除</pre></div>
+
+<p>六个面全算一遍（代表点取各面中心）：</p>
+
+<table>
+  <thead><tr><th>面</th><th>外法向 n</th><th>面中心</th><th>c·n</th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td>Bottom (−y)</td><td>(0,−1,0)</td><td>(0,−10,0)</td><td>+10</td><td>剔除</td></tr>
+    <tr><td>Top (+y)</td><td>(0,1,0)</td><td>(0,10,0)</td><td>+10</td><td>剔除</td></tr>
+    <tr><td>Left (−x)</td><td>(−1,0,0)</td><td>(−10,0,0)</td><td>+10</td><td>剔除</td></tr>
+    <tr><td>Right (+x)</td><td>(1,0,0)</td><td>(10,0,0)</td><td>+10</td><td>剔除</td></tr>
+    <tr><td>Back (−z)</td><td>(0,0,−1)</td><td>(0,0,−10)</td><td>+50</td><td>剔除</td></tr>
+    <tr><td>Front (+z)</td><td>(0,0,1)</td><td>(0,0,10)</td><td>−30</td><td><strong>保留</strong></td></tr>
+  </tbody>
+</table>
+
+<p>只保留前面 1 个面。把相机挪到 (30,20,40)（右前上方），保留的变成 Front、Right、Top 三个面——这就是「一个立方体从一个视角最多看到三个面」。算一下 front：<code>c=(10,10,10)−(30,20,40)=(−20,−10,−30)</code>，<code>c·n=−30&lt;0</code>；right：<code>c=(10,0,0)−(30,20,40)=(−20,−20,−40)</code>，点 (1,0,0) 得 −20；top 得 −10，都保留。</p>
+
+<div class="callout pitfall">
+  <span class="tag">勘误：正对时四个侧面不是“侧对着你”</span>
+  <p>笔记 7.3.1 写「四个侧面全是侧对着你」，容易让人以为它们点积为 0。实际算出来是 <strong>c·n = +10 &gt; 0</strong>：它们是<strong>背对</strong>（背面），不是边对边（边缘视角）。侧对要 <code>c·n = 0</code>。对平面面片，n·(v−eye) 对面上任意一点 v 都相同（都在同一个平面方程 n·v = d 上），所以取中心还是取角点算都一样。</p>
+</div>
+
+<h4>动手：绕立方体转一圈，看点积怎么变</h4>
+<p>拖动滑块移动相机（绕原点、半径 40）。实色面保留，灰色虚线面被剔除；下面的表实时给出每面的 c·n。眼睛在正前方时四个侧面的点是 +10（背对，剔除）；把相机移到右前上方，就能同时留下三个正面。</p>
+
+<div class="demo">
+  <canvas id="cull-canvas" width="400" height="400"></canvas>
+  <div class="controls">
+    <label>方位角 <span class="val" id="cull-azv">0°</span>
+      <input type="range" id="cull-az" min="-75" max="75" value="0" step="1"></label>
+    <label>仰角 <span class="val" id="cull-elv">0°</span>
+      <input type="range" id="cull-el" min="-60" max="60" value="0" step="1"></label>
+    <button type="button" id="cull-reset">回到正前方</button>
+    <pre id="cull-readout" class="readout"></pre>
+  </div>
+</div>
+
+<h3>7.5.3 两种等价写法（符号别搞反）</h3>
+
+<div class="formula"><pre class="mat">c = p − eye      （相机 → 面片）
+c·n &gt; 0  ⇒ 背对，剔除</pre></div>
+<p>等价地，用从面片指向相机的向量：<code>n·(eye − p) &gt; 0 ⇒ 朝我，保留</code>。两式互为相反数：<code>n·(eye−p) = −n·(p−eye) = −c·n</code>。只记一件事：<strong>把「相机指向面」的向量与朝外法向点乘，正数 = 背对。</strong></p>
+
+<h3>7.5.4 课件原码：在面绘制前加一个 if</h3>
+
+<pre><code>// draw_pixels.cpp —— 绘制立方体的面（老师课件原码）
+for (const auto &amp; face : cubeFaces) {
+    // 判断是不是背面，如果是则跳过
+    // 计算 c 向量（世界坐标系）
+    Vec3f c = vertices[face.v[0]] - eye;
+    // 计算点乘
+    if (c.dotProduct(face.n) &gt; 0) continue;
+
+    vector&lt;Vec2f&gt; vlist = {
+        vimg[face.v[0]], vimg[face.v[1]], vimg[face.v[2]], vimg[face.v[3]]
+    };
+    vector&lt;Vec2i&gt; result;
+    rasterize_polygon(vlist, result);          // 只光栅化正面
+    for (const auto &amp; p : result) {
+        if (p.x &gt;= W or p.x &lt; 0 or p.y &gt;= H or p.y &lt; 0) continue;
+        pixels[p.y * W + p.x] = face.c;
+    }
+}</code></pre>
+
+<p>用 <code>vertices[face.v[0]]</code>（第一个顶点）而不是面中心也可以，因为法向和平面内点都在同一个面平面里。整个循环每面只多一次点乘。</p>
+
+<h4>逐行拆解：这段代码其实只做了四件事</h4>
+
+<p>先把整段翻成一句大白话：<strong>把六个面挨个检查一遍，背对我的面直接跳过；只把正对我的面投影成屏幕上的四边形，填出它覆盖的像素，再把这些像素涂成这个面的颜色。</strong>它没有新算法——光栅化是第 6 章已经写好的，这里只在它前面加了一个 <code>if</code>。容易看糊涂的地方在于：代码里出现了很多「向量、下标、颜色」，它们不是一回事。</p>
+
+<h4>① 先认清：面、顶点、屏幕坐标分别存在哪张表里</h4>
+
+<p>按照这段代码的用法，课程框架里的数据大致是这样组织的（字段名以实际框架为准）：</p>
+<pre><code>// 一个面：四个角是谁 + 外法向 + 颜色
+struct Face {
+    int v[4];          // 这个面的 4 个顶点编号（下标），不是坐标
+    Vec3f n;           // 朝外的法向，世界坐标系
+    unsigned int c;    // 这个面的颜色，例如 0xRRGGBBAA
+};
+
+Vec3f vertices[8];     // 8 个角点的世界坐标 (x, y, z)
+Face  cubeFaces[6];    // 立方体的 6 个面
+Vec2f vimg[8];         // 8 个角点投影到屏幕后的二维浮点坐标
+Vec3f eye;             // 相机在世界坐标里的位置
+unsigned int pixels[W * H];   // 颜色帧缓冲，一维数组</code></pre>
+<table>
+  <thead><tr><th>代码里的名字</th><th>类型 / 形状</th><th>它是什么</th></tr></thead>
+  <tbody>
+    <tr><td><code>cubeFaces</code></td><td>6 个 <code>Face</code></td><td>要检查的六个面，循环每轮取其中一个</td></tr>
+    <tr><td><code>face.v[k]</code></td><td><code>int</code></td><td><strong>编号</strong>：这个面的第 k 个角是 8 个顶点里的第几个。<code>v</code> 是 vertex 的缩写</td></tr>
+    <tr><td><code>vertices[id]</code></td><td><code>Vec3f</code></td><td>编号 id 那个角在<strong>世界空间</strong>的三维坐标</td></tr>
+    <tr><td><code>vimg[id]</code></td><td><code>Vec2f</code></td><td>同一个编号 id 的角投影到<strong>屏幕</strong>后的二维坐标（浮点，如 (42.67,21.33)）——之前的投影步骤已经为每个顶点算好，这里只是查表</td></tr>
+    <tr><td><code>eye</code></td><td><code>Vec3f</code></td><td>相机位置，世界坐标</td></tr>
+    <tr><td><code>face.n</code></td><td><code>Vec3f</code></td><td>这个面的外法向，世界坐标</td></tr>
+    <tr><td><code>face.c</code></td><td>颜色整数</td><td>这个面的颜色。<strong>和循环里的局部向量 <code>c</code> 同名不同物</strong>：一个是颜色，一个是相机指向面片的向量</td></tr>
+    <tr><td><code>result</code></td><td><code>vector&lt;Vec2i&gt;</code></td><td>一个面的光栅化输出：它覆盖到的所有整数像素坐标 (列, 行)</td></tr>
+    <tr><td><code>pixels</code></td><td>长度 <code>W*H</code> 的一维数组</td><td>屏幕颜色。第 y 行、第 x 列存在下标 <code>y*W + x</code></td></tr>
+  </tbody>
+</table>
+
+<div class="callout key">
+  <span class="tag">最关键的对应关系：同一个顶点编号 id 查两张表</span>
+  <p><code>vertices[face.v[0]]</code> 用编号去 3D 顶点表里取坐标，用来算背面点乘；<code>vimg[face.v[0]]</code> 用<strong>同一个编号</strong>去屏幕顶点表里取投影坐标，用来光栅化。两个表长度都是 8，下标一一对应。所以 <code>face.v</code> 是「连接两套数据的号码牌」。</p>
+</div>
+
+<h4>② 逐行读循环体</h4>
+
+<ol>
+  <li><code>for (const auto &amp; face : cubeFaces) { ... }</code><br>
+  C++ 的范围 for 循环：从 <code>cubeFaces</code> 里依次取出每个 <code>Face</code>，起名叫 <code>face</code>。<code>auto</code> 自动推导类型为 <code>Face</code>；<code>const auto &amp;</code> 是「只读引用」，不拷贝整个结构、也不允许改它。循环体结束后自动换到下一个面。</li>
+
+  <li><code>Vec3f c = vertices[face.v[0]] - eye;</code><br>
+  从内往外读：先取 <code>face.v[0]</code>（这个面的第一个顶点编号），再取 <code>vertices[...]</code>（那个角的世界坐标 p），减去相机位置 <code>eye</code>，得到从<strong>眼睛指向这个面</strong>的向量 <code>c = p − eye</code>。这里重载了向量减法。<br>
+  例：Front 面取到 p=(10,10,10)，eye=(0,0,40)，则 <code>c = (10,10,10) − (0,0,40) = (10,10,−30)</code>。</li>
+
+  <li><code>if (c.dotProduct(face.n) &gt; 0) continue;</code><br>
+  <code>c.dotProduct(n)</code> 是点乘 <code>c·n = c.x·n.x + c.y·n.y + c.z·n.z</code>。若结果 &gt; 0，说明向量 c 与外法向 n 大致同向：面朝外、背对相机，是背面 → <code>continue</code> 的意义是「<strong>本轮循环到此结束，下面几行全部不执行，直接检查下一个面</strong>」。<br>
+  例：Front 面 <code>c·n = (10,10,−30)·(0,0,1) = −30</code>，不大于 0 → 不跳过，继续往下画；Right 面 <code>c=(10,0,−40)</code>、<code>n=(1,0,0)</code>，<code>c·n = 10 &gt; 0</code> → <code>continue</code>，Right 这一轮提前结束。若恰好 <code>c·n = 0</code>，是侧对，代码不跳过，但它投影成一条线，光栅化结果为空或退化，无伤大雅。</li>
+
+  <li><code>vector&lt;Vec2f&gt; vlist = { vimg[face.v[0]], vimg[face.v[1]], vimg[face.v[2]], vimg[face.v[3]] };</code><br>
+  这个面是四边形，有四个角。依次拿四个顶点编号（<code>face.v[0]</code> 到 <code>face.v[3]</code>）到 <code>vimg</code> 里取出它们已经投影好的<strong>二维屏幕坐标</strong>，按顺序放进一个小数组 <code>vlist</code>。<br>
+  执行完这一行，三维信息就不需要了：接下来只是屏幕平面上的一个四边形（正对时是正方形，斜视时是梯形/平行四边形）。</li>
+
+  <li><code>vector&lt;Vec2i&gt; result;</code><br>
+  新建一个空的结果列表，准备接收「这个面盖住了哪些像素」。<code>Vec2i</code> 的分量是整数，例如 <code>(21,21)</code> 表示第 21 行第 21 列那一格。</li>
+
+  <li><code>rasterize_polygon(vlist, result);</code><br>
+  调用第 6 章写过的多边形填充/扫描转换：输入屏幕上的四边形顶点 <code>vlist</code>，把落在多边形内部的像素坐标<strong>追加</strong>到 <code>result</code>（所以 <code>result</code> 是引用传参，函数里填好了外面才能用）。<br>
+  它只管「哪些像素格被这个面盖住」，<strong>不知道颜色、不知道深度、也不知道正反面</strong>。颜色是下一段循环涂的。前面 64×64 的正视立方体例子中，Front 投影区域中心点覆盖 22×22 = 484 个像素，所以这里 <code>result</code> 会有 484 个坐标。</li>
+
+  <li><code>for (const auto &amp; p : result) { ... }</code><br>
+  遍历 <code>result</code> 里每一个像素坐标 <code>p</code>，<code>p.x</code> 是列、<code>p.y</code> 是行，准备把这个面覆盖到的每一格涂成它的颜色。</li>
+
+  <li><code>if (p.x &gt;= W or p.x &lt; 0 or p.y &gt;= H or p.y &lt; 0) continue;</code><br>
+  越界检查。合法列号是 <code>0 … W−1</code>，合法行号是 <code>0 … H−1</code>。四个条件是「列太右、列太左、行太下、行太上」，任一成立就跳过这个像素（本轮 <code>for (p : result)</code> 的 <code>continue</code>，只跳过这一个像素，继续下一个）。<code>or</code> 是 C++ 里 <code>||</code> 的另一种写法（关键词版本）。<br>
+  为什么要查：光栅器可能给出屏幕外坐标；即使没有，<code>x=W</code> 经 <code>y*W+x</code> 会正好落到下一行第 0 列，涂错地方。所以必须先确认在屏幕内，才能做下标运算。</li>
+
+  <li><code>pixels[p.y * W + p.x] = face.c;</code><br>
+  把一维颜色数组的第 <code>p.y*W + p.x</code> 个元素写成这个面的颜色。一维下标怎么来的：一维数组按行连续存，前 <code>p.y</code> 整行共 <code>p.y*W</code> 个像素先跳过，再往右数 <code>p.x</code> 格，就是 <code>p.y*W + p.x</code>。这一格就被涂成该面统一的颜色（还没有光照，同面所有像素一个颜色）。</li>
+
+  <li>循环体结束 <code>}</code>，回到第 1 步，拿 <code>cubeFaces</code> 的下一个面重复，直到 6 个面都看过。</li>
+</ol>
+
+<h4>③ 拿我们的立方体走一遍这六轮</h4>
+
+<table>
+  <thead><tr><th>面</th><th>用面上一点算的 c·n</th><th><code>if (… &gt; 0) continue;</code> 之后</th></tr></thead>
+  <tbody>
+    <tr><td>Front（前）</td><td>−30</td><td>不跳过 → 查 4 个 <code>vimg</code>、光栅化得 484 个像素、涂成面的颜色</td></tr>
+    <tr><td>Back（后）</td><td>+50</td><td><code>continue</code> → 后面的 vlist / rasterize / 涂色全不执行</td></tr>
+    <tr><td>Right（右）</td><td>+10</td><td><code>continue</code> → 跳过</td></tr>
+    <tr><td>Left（左）</td><td>+10</td><td><code>continue</code> → 跳过</td></tr>
+    <tr><td>Top（上）</td><td>+10</td><td><code>continue</code> → 跳过</td></tr>
+    <tr><td>Bottom（下）</td><td>+10</td><td><code>continue</code> → 跳过</td></tr>
+  </tbody>
+</table>
+
+<p>最终屏幕上只有 Front 涂的那 484 个像素，其余五面一行都没画。把相机移到右前上方 (30,20,40)，点乘会变成 Front=−30、Right=−20、Top=−10（都不大于 0 → 画）、Back/Left/Bottom 为正（跳过）：屏幕上得到前、右、上三个四边形拼成的立方体。三个都是朝相机的面，投影互不重叠，谁先画谁后画都行。</p>
+
+<div class="callout pitfall">
+  <span class="tag">为什么只拿 <code>face.v[0]</code> 一个点算，不用四个点都算？</span>
+  <p>因为四个角都在同一个平面上，而外法向 n 垂直于平面内任何向量。换一个角 p′ = p + d（d 躺在平面里，d·n = 0）：<code>c′·n = (p+ d − eye)·n = (p−eye)·n + d·n = c·n + 0</code>，结果完全一样。具体到 Front 面，四个角的 z 都是 +10，所以 c 的 z 都是 10−40=−30，点乘 n=(0,0,1) 都得 −30。取任意一个顶点、甚至取面中心，点乘符号都相同。代码取 <code>face.v[0]</code> 只是图省事。</p>
+</div>
+
+<h4>④ 这段代码做到了什么、没做到什么</h4>
+
+<ul>
+  <li><strong>做的是「先筛后画」</strong>：每个面先花一次点乘（3 次乘法 + 2 次加法），背对的面直接跳过，不建 <code>vlist</code>、不光栅化、不涂像素；封闭物体约砍掉一半的面，省下实打实的填充工作。</li>
+  <li><strong>这段代码里没有深度缓冲，也没有排序</strong>：<code>pixels[...] = face.c;</code> 是直接赋值、后写覆盖先写。它之所以对单个不透明凸立方体正确，靠的是「背对面被剔掉后，剩下的朝前面互不遮挡」这个几何事实。换成两个相距很远的立方体（先画近的、后画远的），或互相遮挡的任意场景，仅靠这段代码就不够了——这就是 7.6 画家算法与 7.7 Z-Buffer 要解决的问题。</li>
+  <li><strong>薄片会被剔没</strong>：单面四边形只有一层，从背后看 <code>c·n &gt; 0</code>，整片跳过；封闭立方体才没关系。</li>
+  <li><strong>它还没到「着色」</strong>：每个像素写的是整个面同一个 <code>face.c</code>；以后光照/纹理课时，才会给每个片元算不同颜色。</li>
+</ul>
+
+<p>把这段循环写成更啰嗦、但下标更显眼的等价形式，对照着读就清楚了：</p>
+<pre><code>for (int fi = 0; fi &lt; 6; ++fi) {
+    const Face&amp; face = cubeFaces[fi];
+    Vec3f c = vertices[face.v[0]] - eye;        // 眼睛 → 面上第一个角
+    if (c.dotProduct(face.n) &gt; 0) continue;    // 背面：整面跳过
+
+    std::vector&lt;Vec2f&gt; vlist;
+    for (int k = 0; k &lt; 4; ++k) {
+        int id = face.v[k];                     // ① 取顶点编号
+        vlist.push_back(vimg[id]);              // ② 用同一编号取屏幕坐标
+    }
+    std::vector&lt;Vec2i&gt; result;
+    rasterize_polygon(vlist, result);           // ③ 2D 填充：得到像素列表
+    for (const Vec2i&amp; p : result) {             // ④ 逐像素涂色
+        if (p.x &lt; 0 || p.x &gt;= W || p.y &lt; 0 || p.y &gt;= H) continue;
+        pixels[p.y * W + p.x] = face.c;
+    }
+}</code></pre>
+
+<h3>7.5.5 三个前提，每个都有反例</h3>
+
+<table>
+  <thead><tr><th>前提</th><th>破了会怎样</th><th>怎么修</th></tr></thead>
+  <tbody>
+    <tr><td>物体封闭</td><td>单面薄片（树叶、纸片）从背面看会整片消失</td><td>补一层反向的面（双面材质），或对该物体关剔除</td></tr>
+    <tr><td>法向朝外且一致</td><td>有的面该露却没了，或正反面画反</td><td>统一绕序，导入时检查法向朝向</td></tr>
+    <tr><td>面不透明</td><td>透明玻璃后面的内壁/背面本来应该透出来，却被删了</td><td>透明物体通常关背面剔除、两面都渲染再排序（见 7.10）；或用单层近似</td></tr>
+  </tbody>
+</table>
+
+<div class="callout pitfall">
+  <span class="tag">三种常见翻车</span>
+  <ol>
+    <li><strong>法向朝里</strong>：<code>n = (v₁−v₀)×(v₂−v₀)</code> 的正负由顶点绕序决定；绕序反了得到反法向，该留的删了、该删的留了，看起来「物体正反面画反」。</li>
+    <li><strong>把 c 写成 eye−p</strong>：符号整体反过来，判据反了。总是明确写 c = p − eye 并检查一个已知面。</li>
+    <li><strong>对薄片用剔除</strong>：只有一层，法向朝一侧；从背后看时它确实是背面，所以消失。这是剔除的正常行为，不是 bug——修复是双面渲染或给薄片补背面。</li>
+  </ol>
+</div>
+
+<p>实现背面剔除时还要把法向一起变换到与 eye 相同的空间（世界或相机）；两人都在世界空间直接点乘也行，如课件原码。若物体经过非均匀缩放或镜像变换，法向要用逆转置矩阵（inverse-transpose）变换并重新归一化；只关心符号时别直接拿顶点的变换矩阵去乘法向。</p>
+
+<h3>7.5.6 正交投影 vs 透视投影：什么时候能只看 n_z？</h3>
+
+<p><strong>正交投影</strong>下所有视线方向相同，从相机指向场景都是 d=(0,0,−1)。用 c·n = d·n = −n_z：</p>
+
+<div class="formula"><pre class="mat">n_z &gt; 0  → 法向指向 +z（朝相机）→ 保留
+n_z &lt; 0  → 法向背离相机 → 剔除
+n_z = 0  → 面正好侧对（投影成一条线）→ 剔不剔都行</pre></div>
+
+<p>透视投影下每个像素/顶点的视线方向不同，<strong>不能只看 n_z</strong>，要用 <code>c·n</code> 或在投影后用有向面积判绕序。</p>
+
+<div class="callout pitfall">
+  <span class="tag">勘误：NDC 里相机不在原点；“有向面积同号”也依赖坐标轴方向</span>
+  <p>笔记 7.3.4 说「在 NDC 里相机就在原点」「投影三角形有向面积和眼空间 c·n 同号」。严格说：</p>
+  <ul>
+    <li>NDC 是 [−1,1]³ 的立方体，原点在视锥中段，<strong>不是眼睛</strong>。透视除法是非线性映射，不能把 NDC 顶点坐标当视线方向，也不能把眼空间法向直接点乘 NDC 位置。投影后判朝向要用<strong>投影三角形的有向面积/绕序</strong>，不是 <code>n·v_ndc</code>。</li>
+    <li>符号：对带朝外绕序的面，取几何法向 <code>n=(v₁−v₀)×(v₂−v₀)</code>（不必归一化），可以验证 <code>2S_ndc = −(c·n)/(Z₀Z₁Z₂)</code>（NDC y 向上、本课焦距比例下）。正面取 v₀=(−10,−10,10)、v₁=(10,−10,10)、v₂=(10,10,10)：c·n=−12000，Z₀Z₁Z₂=27000，所以 2S_ndc=+4/9，与 c·n <strong>反号</strong>。视口翻转 y 后变成屏幕 y 向下，屏幕坐标算出的 2S 才与 <code>c·n</code> <strong>同号</strong>。所以不能背一句「同号」而不说坐标约定。</li>
+  </ul>
+  <p>考场安全写法：<strong>相机空间里 <code>c·n &gt; 0</code> 就剔除；或投影后看有向面积的符号是否与约定的正面绕序一致。正交投影才可以退化为 <code>n_z &gt; 0</code> 保留。</strong></p>
+</div>
+
+<h2>7.6 画家算法 Painter's Algorithm：先画远处的，后画近处的</h2>
+
+<h3>7.6.1 一句话直觉</h3>
+
+<p>画家画油画：远处的山先画，近处的树后画，后画的颜料自然盖住先画的。算法照抄：<strong>按深度把所有面从远到近排序，依次绘制</strong>。它不需要额外缓冲，只需要每个面一个深度值。</p>
+
+<p>场景里 A 在后面、B 在前面：先画 A，再把 B 盖上去，遮挡自然正确。关键在于「面与面之间能排出全局先后」。一旦排不出（穿插、循环），整面排序就会失效。</p>
+
+<h3>7.6.2 深度用哪个量？</h3>
+
+<table>
+  <thead><tr><th>选法</th><th>取值范围（前方）</th><th>越大表示</th><th>从远到近排序</th></tr></thead>
+  <tbody>
+    <tr><td>相机空间 z<sub>cam</sub></td><td>负数，前方 z<sub>cam</sub> &lt; 0</td><td>越<strong>近</strong>（−30 比 −50 近）</td><td>z<sub>cam</sub> 从小到大</td></tr>
+    <tr><td>NDC z<sub>ndc</sub></td><td>[−1, 1]（本课）</td><td>越<strong>远</strong></td><td>z<sub>ndc</sub> 从大到小</td></tr>
+    <tr><td>正深度 Z = −z<sub>cam</sub></td><td>[n, f]</td><td>越远</td><td>Z 从大到小</td></tr>
+    <tr><td>面中心到相机的（欧氏）距离</td><td>正数</td><td>越远</td><td>距离从大到小</td></tr>
+  </tbody>
+</table>
+
+<p>老师课件说「对于 NDC 坐标，z 值越大，离视点越远」——本课采用 z<sub>ndc</sub> ∈ [−1,1] 的 OpenGL 风格约定，这句话成立。把我们的参数代进去，z<sub>ndc</sub> 的显式公式是：</p>
+
+<div class="formula"><pre class="mat">z_ndc = z_clip / w_clip = (−2 z_cam − 60) / (−z_cam)
+      = 2 + 60/z_cam = 2 − 60/Z</pre></div>
+
+<p>代立方体六种面的<strong>中心</strong>：</p>
+
+<table>
+  <thead><tr><th>面（面中心）</th><th>z<sub>cam</sub></th><th>Z = −z<sub>cam</sub></th><th>z<sub>ndc</sub> = 2 − 60/Z</th></tr></thead>
+  <tbody>
+    <tr><td>Front（+z，最近）</td><td>−30</td><td>30</td><td>0.0</td></tr>
+    <tr><td>Bottom / Top / Left / Right（中心都在 z=0）</td><td>−40</td><td>40</td><td>0.5</td></tr>
+    <tr><td>Back（−z，最远）</td><td>−50</td><td>50</td><td>0.8</td></tr>
+  </tbody>
+</table>
+
+<p>检验端点：z<sub>cam</sub> = −20 → z<sub>ndc</sub> = −1；z<sub>cam</sub> = −60 → +1，正好是近/远裁剪面。</p>
+
+<div class="callout pitfall">
+  <span class="tag">容易糊的三个量：深度、距离、z<sub>ndc</sub></span>
+  <p><strong>Z = −z<sub>cam</sub></strong> 是沿视线轴的<strong>深度</strong>（平面距离）。四个侧面的面中心到相机 eye 的<strong>欧氏距离</strong>其实是 √(10²+40²) = √1700 ≈ 41.23，不是 40；它们的<strong>轴向深度</strong>都是 Z=40，所以 z<sub>ndc</sub>=0.5 并列。透视投影除以的是 w = −z<sub>cam</sub>（深度），不是径向距离。</p>
+  <p>笔记 7.4.3 写「到相机的距离都是 40」应理解为「沿视轴的深度都是 40」。四个侧面的<strong>中心</strong>深度并列，不代表面上每一点深度都相同。</p>
+</div>
+
+<p>还有一点：z<sub>ndc</sub> 是 1/Z 的一次（仿射）函数，<strong>不是</strong>与 1/Z 成正比，也不是距离本身。Z 从 30→40→50 时 z<sub>ndc</sub> 是 0→0.5→0.8，间隔不均匀——这是下一节深度精度的来源。</p>
+
+<h3>7.6.3 实测：六面的绘制顺序</h3>
+
+<p>按面中心 z<sub>ndc</sub> 从大到小（远 → 近）：</p>
+
+<table>
+  <thead><tr><th>绘制次序</th><th>面</th><th>中心 z<sub>ndc</sub></th></tr></thead>
+  <tbody>
+    <tr><td>第 1 个</td><td>Back (−z)</td><td>0.800</td></tr>
+    <tr><td>第 2–5 个</td><td>Bottom / Top / Left / Right（并列）</td><td>0.500</td></tr>
+    <tr><td>第 6 个</td><td>Front (+z)</td><td>0.000</td></tr>
+  </tbody>
+</table>
+
+<p>四个侧面中心并列，谁先谁后由排序算法的稳定性决定。本例里它们最终都被最后绘制的 Front 整个盖住，所以这个并列<strong>恰好</strong>不影响最终像素；并不是说「并列永远无害」——如果两个并列的面投影重叠且颜色不同，后面的就会盖住前面的，结果取决于任意顺序。这是画家算法的不稳定点之一。</p>
+
+<p>另外注意：课件代码是对<strong>三维顶点求平均得到面中心，再把这个中心投影</strong>；不是把四个顶点的 z<sub>ndc</sub> 直接取平均（透视除法是非线性的，两者不同）。侧面的四顶点 z<sub>ndc</sub> 有 0 有 0.8，平均 0.4，而中心投影是 0.5。</p>
+
+<h3>7.6.4 课件原码：按面中心排序并绘制</h3>
+
+<p>课件用「把新面插入到已有序列里第一个 z 不大于它的位置」，保持 z 从大到小（远到近）。下面整理成清晰的插入排序，逻辑相同：</p>
+
+<pre><code>// 按面中心 z_ndc 从大到小排（远的在前）
+void sortFacesByDepth(Face* faces, float* zc, int n) {
+    for (int i = 1; i &lt; n; i++) {
+        Face keyFace = faces[i];
+        float keyZ = zc[i];
+        int j = i - 1;
+        while (j &gt;= 0 &amp;&amp; zc[j] &lt; keyZ) {   // 比 key 近的往后挪
+            faces[j + 1] = faces[j];
+            zc[j + 1] = zc[j];
+            --j;
+        }
+        faces[j + 1] = keyFace;
+        zc[j + 1] = keyZ;
+    }
+}
+
+// 绘制：从远到近
+for (int i = 0; i &lt; n; i++) {
+    rasterize_polygon(faces[i].verts, pixels);   // 直接写颜色，后写覆盖先写
+}</code></pre>
+
+<p>老师课件里用的也是插入排序：对每个面计算中心，投影得到 cndc，再在已排序的 facez 中找到插入位置并插入 faces_sorted。n=6 时最多比较 n(n−1)/2=15 次，比开快排还快——小数组就该用简单算法。</p>
+
+<h3>7.6.5 三种失效情形（排序有时根本不存在正确解）</h3>
+
+<table>
+  <thead><tr><th>情形</th><th>为什么失败</th><th>怎么救</th></tr></thead>
+  <tbody>
+    <tr><td><strong>互相穿插</strong> interpenetrating</td><td>两个面在空间里交叉（像两把交叉的刀）。不存在「谁整个在前面」：一半像素 A 在前，另一半 B 在前。整个面只能排一次序，怎么排都错一半。</td><td>沿交线把多边形切开（BSP 树）/分割成多边形碎片，或换 Z-Buffer</td></tr>
+    <tr><td><strong>循环遮挡</strong> cyclic overlap</td><td>A 挡 B、B 挡 C、C 挡 A（三根长条围成三角/风车）。任意顺序都有一条边画错。</td><td>切开、BSP 树，或换 Z-Buffer</td></tr>
+    <tr><td><strong>长条面</strong> / 大面</td><td>一个面横跨很大深度范围。用「面中心一个数」代表整个面：中心较近但远处那一半可能被小面挡住，于是先画了小面、长面后画反盖住小面。</td><td>切小面，或换 Z-Buffer 逐像素比</td></tr>
+  </tbody>
+</table>
+
+<div class="callout exam">
+  <span class="tag">长条面的具体反例（正交投影，沿 +z 看）</span>
+  <p>深度的 z 坐标越小越近。平面 A 是四边形 <code>(−4,−1,0),(4,−1,10),(4,1,10),(−4,1,0)</code>，它满足 <code>z = 1.25(x+4)</code>，从 x=−4 的 z=0 斜到 x=4 的 z=10，中心 z=5。小平面 B 是 <code>x∈[1,3], y∈[−0.5,0.5], z=6</code> 的矩形。</p>
+  <p>在 B 的投影区域 x∈[1,3] 内，A 的深度是 z∈[6.25,8.75]，都<strong>大于</strong> B 的 z=6 → 这里实际是 <strong>B 在前</strong>。但 A 的面中心 z=5 &lt; B 的 z=6，按中心排序画家把 B 当远的先画、A 当近的后画，A 会盖住 B——错了。Z-Buffer 在这个像素一比较 z 就选出 B，正确。这就是「用一个数代表一整张大面」的局限。</p>
+</div>
+
+<p>此外：静止场景排一次即可；但相机或物体一动，所有面的相对深度都可能变，序列要重排。Z-Buffer 不需要重排。</p>
+
+<h2>7.7 Z-Buffer 深度缓冲：不排序，逐像素记最近</h2>
+
+<h3>7.7.1 一句话规则</h3>
+
+<p>画家算法靠「排序」，而排序在穿插时无解。Z-Buffer 换个方向：<strong>不排序，逐像素比深度</strong>。除了颜色缓冲，再开一块同样大小的深度缓冲 Depth Buffer，每格存「这个像素目前最近的深度」。本课约定 <strong>z<sub>ndc</sub> 越小越近</strong>：</p>
+
+<div class="formula"><pre class="mat">if (新的片元深度 z &lt; depth[y*W + x]) {
+    depth[y*W + x] = z;          // 更近：更新深度
+    color[y*W + x] = 新片元颜色; // 同时更新颜色
+} else {
+    // 更远（或相等）：丢弃这个颜色
+}</pre></div>
+
+<p>就这一句。新片元更近才写，否则丢。用严格小于 <code>&lt;</code> 时，深度相等则先到的保留。</p>
+
+<h3>7.7.2 逐像素走一遍</h3>
+
+<p>三个片元先后到达同一个像素 (x,y)，深度分别是 0.7 → 0.4 → 0.6（z<sub>ndc</sub> 越小越近），深度缓冲初值 2.0：</p>
+
+<table>
+  <thead><tr><th>到达</th><th>片元深度</th><th>缓冲里的值</th><th>比较</th><th>动作</th><th>缓冲变成</th><th>像素颜色</th></tr></thead>
+  <tbody>
+    <tr><td>第 1 个</td><td>0.7</td><td>2.0</td><td>0.7 &lt; 2.0 ✓</td><td>写颜色、写深度</td><td>0.7</td><td>A 色</td></tr>
+    <tr><td>第 2 个</td><td>0.4</td><td>0.7</td><td>0.4 &lt; 0.7 ✓</td><td>写颜色、写深度</td><td>0.4</td><td>B 色</td></tr>
+    <tr><td>第 3 个</td><td>0.6</td><td>0.4</td><td>0.6 &lt; 0.4 ✗</td><td>丢弃</td><td>0.4</td><td>仍是 B 色</td></tr>
+  </tbody>
+</table>
+
+<p>最后留下深度 0.4 那个片元的颜色——最近的那个；整个过程<strong>没有排序</strong>，片元的到达顺序对最终结果没有影响。</p>
+
+<h3>7.7.3 伪码与初始化</h3>
+
+<pre><code>// 深度缓冲与颜色缓冲同尺寸，初值取一个比任何合法深度都大的“无穷远”
+float* zbuf = new float[W * H];
+for (int i = 0; i &lt; W * H; i++) zbuf[i] = 2.0f;  // NDC 深度范围是 [−1,1]
+
+void putFragment(int x, int y, float z, unsigned int color) {
+    int i = y * W + x;
+    if (z &lt; zbuf[i]) {       // 更近才写
+        zbuf[i] = z;
+        pixels[i] = color;
+    }
+}</code></pre>
+
+<p><strong>初值为什么是 2.0：</strong>本课 NDC 深度的合法范围是 [−1,1]，2 比任何可能值都大，等价于「无穷远」，第一个覆盖该像素的片元一定通过。也可以清成 +1（最远合法值），但恰好在远平面 z=1 的片元用严格 <code>&lt;</code> 会被挡掉；2.0 是更保险的哨兵。</p>
+
+<div class="callout summary">
+  <span class="tag">课件代码里的 1 与本课的 2 不矛盾</span>
+  <p>老师课件把 zbuffer 初始化为 1，注「初始化深度为最大值」——那是把深度当作<strong>窗口深度 [0,1]</strong>（或最大合法深度就是 far=1）。OpenGL 默认 glDepthRange 把 NDC z∈[−1,1] 线性映射到窗口深度 [0,1]，远平面窗口深度就是 1，清成 1 正确。本课笔记直接存 z<sub>ndc</sub> 且追求「比所有合法值都大很多」，所以用 2.0。核心只有两条：<strong>比较方向与存储量一致（本课：小 = 近），初值是合法范围内最远的那个值。</strong></p>
+</div>
+
+<h3>7.7.4 实测：64×64 屏幕上正好 484 个像素</h3>
+
+<p>前面的世界 z=+10 的 Front 面，在相机坐标里 z<sub>cam</sub>=−30（Z=30），半边长为 10。它投影到 NDC：</p>
+
+<div class="formula"><pre class="mat">x_ndc = ±10/30 = ±0.3333 ,  y_ndc = ±0.3333
+x_screen = (x_ndc+1)·32 ∈ [21.333, 42.667]
+y_screen = (1−y_ndc)·32 ∈ [21.333, 42.667]</pre></div>
+
+<p>只有<strong>像素中心</strong>落在这个区域里才算覆盖。列中心 21.5, 22.5, …, 42.5 一共 42−21+1 = 22 列；行同理 22 行。22 × 22 = <strong>484</strong>。</p>
+
+<p>这里最容易错成 21×21：21.333 到 42.667 的宽度是 10.667×2=21.33 像素，但落在里面的中心点有 22 个。Z-Buffer 对所有六个面一视同仁地做深度比较时，最终仍然只有 Front 的前面那 484 个像素留下；其余面片元全被更近的 Front 挡住。关闭背面剔除不会改变画面，但会多做约一倍的无用光栅化/深度比较。</p>
+
+<h3>7.7.5 代价与能力</h3>
+
+<table>
+  <thead><tr><th>项目</th><th>代价 / 说明</th></tr></thead>
+  <tbody>
+    <tr><td>时间</td><td>每个片元 O(1) 一次比较，不排序；总工作量仍与产生的片元数成正比</td></tr>
+    <tr><td>空间</td><td>多一块 W×H 的深度缓冲；每像素 4 字节，1920×1080 约 8 MB</td></tr>
+    <tr><td>能力</td><td>逐像素判，天然能处理穿插、循环遮挡、长条面</td></tr>
+    <tr><td>弱点</td><td>只留最近一个 → 不能直接处理半透明混合（后面的被丢掉）；有深度精度/量化问题（z-fighting）</td></tr>
+  </tbody>
+</table>
+
+<p>注意「与面数无关」的准确说法是：对每个到达的片元只做一次 O(1) 的深度比较，不需要按场景面数排序。并不是说画一百亿个三角形和画一个三角形一样快——片元的总数仍然随覆盖面积和场景规模增长。有时这也叫「逐片元比较，与已存的面数无关」。</p>
+
+<h2>7.8 动手：画家算法翻车 vs Z-Buffer 正确</h2>
+
+<p>下面两个三角形<strong>在三维空间里互相穿插</strong>：橙色 A 尖朝上、青色 B 尖朝下。它们的屏幕投影重叠，深度平面分别是 <code>z_A = 1.20 − k·x</code>、<code>z_B = 1.36 + k·x</code>（正交投影，z 越小越近）。</p>
+<ul>
+  <li>由中心（x=0）的深度可知：A 的中心 1.200 &lt; B 的中心 1.360，所以画家永远先画 B、后画 A。</li>
+  <li>但当 k&gt;0 时，左边的交叉区域里 B 其实更近（<code>z_B &lt; z_A</code>）；只有右边的区域 A 更近。可调 k 看何时出现真正的穿插。</li>
+  <li>Z-Buffer 右边面板逐像素比 z；点击按钮切换它的到达顺序，结果不变。左边画家面板的错误区域会直接留下橙块。</li>
+</ul>
+
+<div class="demo stack" id="depth-demo">
+  <div class="vis-pair">
+    <figure>
+      <div class="vis-title">画家算法：按面中心深度排序</div>
+      <canvas id="painter-canvas" width="300" height="300"></canvas>
+      <figcaption>整面画：B 先、A 后（中心 z<sub>B</sub> 1.36 &gt; z<sub>A</sub> 1.20）。</figcaption>
+    </figure>
+    <figure>
+      <div class="vis-title">Z-Buffer：逐像素深度测试</div>
+      <canvas id="zbuf-canvas" width="300" height="300"></canvas>
+      <figcaption>每个像素记更小的 z，不依赖整面排序。</figcaption>
+    </figure>
+  </div>
+  <div class="controls">
+    <label>穿插强度 k = <span class="val" id="cross-kv">0.80</span>（0 = 平行，越大交叉越明显）
+      <input type="range" id="cross-k" min="0" max="0.8" value="0.8" step="0.02"></label>
+    <button type="button" id="zbuf-order">切换 Z-Buffer 到达顺序：当前 先 B 后 A</button>
+    <pre id="cross-readout" class="readout"></pre>
+  </div>
+</div>
+
+<p>读图：橙色尖朝上的三角形 A 的深度沿 x 增大而变小（右边更近），青色尖朝下的 B 深度沿 x 增大而变大（左边更近）。在左边的重叠处 B 更近，但 A 最后画，把 B 盖掉了——这就是「无论怎么给整面排序都错一边」。k=0 时两面平行、A 处处更近，画家恰好正确，不一致像素数为 0。</p>
+
+<h2 id="sec79">7.9 深度从哪来：透视校正插值 <span class="en">Perspective-Correct Interpolation</span></h2>
+
+<p>一个三角形只有 3 个顶点，顶点深度已知；三角形内部每个像素的深度从哪来？颜色、纹理坐标、法向又怎么插？答案都是<strong>插值</strong>。但「在屏幕上直接线性插」是错的——这是本章最容易考、也最容易写错的一段。</p>
+
+<div class="callout key">
+  <span class="tag">这一节只做两件事</span>
+  <ol>
+    <li><strong>找参数关系</strong>：屏幕上的位置 <var>s</var> 和三维线段上的参数 <var>t</var> 不是一回事。解出它们的关系后会得到 <strong><math class="inline"><mstyle displaystyle="false"><mfrac><mn>1</mn><mi>Z</mi></mfrac></mstyle></math> 在屏幕上线性</strong>（<var>Z</var> 本身不线性）。</li>
+    <li><strong>换自变量</strong>：把三维里的线性属性 <var>a</var>(<var>t</var>) 改写成屏幕参数 <var>s</var> 的函数，得到透视校正公式。</li>
+  </ol>
+</div>
+
+<h3>7.9.1 先统一记号：一条线段，两套参数</h3>
+
+<p>老师课件在 Z-Buffer 一节挂了 Low (2002) 的技术报告，下面按它的思路完整推导。设眼睛在原点，像平面在眼睛前方距离 <var>n</var> 处。一条三维线段两端点为 <var>A</var>、<var>B</var>，它们到眼睛的<strong>轴向深度</strong>（沿视线方向的距离，正数）分别为 <var>Z</var><sub>1</sub>、<var>Z</var><sub>2</sub>，都大于 0。它们在屏幕上的投影为 <var>A</var>′、<var>B</var>′。</p>
+
+<table class="notation">
+  <thead><tr><th>符号</th><th>含义</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td><var>t</var> ∈ [0, 1]</td><td><strong>三维参数</strong>：线段上的点</td><td><var>t</var>=0 在 <var>A</var>，<var>t</var>=1 在 <var>B</var>，<var>t</var>=0.5 是三维中点</td></tr>
+    <tr><td><var>s</var> ∈ [0, 1]</td><td><strong>屏幕参数</strong>：投影线段上的点</td><td><var>s</var>=0 在 <var>A</var>′，<var>s</var>=1 在 <var>B</var>′，<var>s</var>=0.5 是屏幕中点</td></tr>
+    <tr><td><var>Z</var>(<var>t</var>)</td><td>参数 <var>t</var> 处的点（下面的 <var>P</var>）到眼睛的轴向深度</td><td><var>Z</var>(0) = <var>Z</var><sub>1</sub>，<var>Z</var>(1) = <var>Z</var><sub>2</sub>，恒有 <var>Z</var> &gt; 0</td></tr>
+    <tr><td><var>x</var>(<var>t</var>)</td><td>同一个点的横向坐标（像平面内的水平方向）</td><td>在三维里随 <var>t</var> 线性变化；两端为 <var>x</var><sub>1</sub>、<var>x</var><sub>2</sub></td></tr>
+    <tr><td><var>u</var>(<var>t</var>)</td><td>这个点<strong>投影到像平面后</strong>的横向坐标</td><td><math class="inline"><mrow><mi>u</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow><mo>=</mo><mfrac><mrow><mi>n</mi><mo>·</mo><mrow><mi>x</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mrow><mrow><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mrow></mfrac></math>，<var>n</var> 是眼睛到像平面的距离</td></tr>
+    <tr><td><var>a</var>(<var>t</var>)</td><td>要插值的<strong>属性</strong>（颜色、纹理坐标、法向分量……）</td><td>在三维里随 <var>t</var> 线性变化；两端为 <var>a</var><sub>1</sub>、<var>a</var><sub>2</sub></td></tr>
+  </tbody>
+</table>
+
+<div class="callout pitfall">
+  <span class="tag">别把 X/Y/Z 和 x/y/z 弄混</span>
+  <p>本节的 <var>Z</var>、<var>Z</var><sub>1</sub>、<var>Z</var><sub>2</sub> 都是<strong>正数轴向深度</strong>，等于 <var>Z</var> = −<var>z</var><sub>cam</sub>（相机朝 −z 时前方 <var>z</var><sub>cam</sub> 为负）。<var>z</var><sub>ndc</sub> 是另一个量（映射到 [−1, 1] 的非线性深度），7.9.5 才会用到。本节的 <var>x</var>(<var>t</var>) 是三维横向坐标，<var>u</var>(<var>t</var>) 是它投影到像平面后的坐标（旧稿把投影坐标叫 x<sub>p</sub>(t)，为了不和三维 x 撞名字，这里改叫 u）。</p>
+</div>
+
+<p>为什么屏幕上等距不等于三维等距？取屏幕上线段 <var>A</var>′<var>B</var>′ 的中点 <var>M</var>′（<var>s</var>=0.5），把它反投影到三维线段 <var>AB</var> 上得到点 <var>M</var>。<var>M</var> <strong>不是</strong> <var>AB</var> 的中点（下面算出来 <var>t</var>=0.2）。原因：远处的一段在屏幕上被压缩了，屏幕上同样长的一段，对应三维里更长的一段。</p>
+
+<h3>7.9.2 第一步：解出 <var>t</var> 与 <var>s</var> 的关系</h3>
+
+<p>三维上按参数 <var>t</var> 取点，点本身以及它的深度、横向坐标都是 <var>t</var> 的一次函数：</p>
+
+<div class="mathblock">
+  <span class="mathlabel">三维线段（<var>t</var> 线性）</span>
+  <math display="block">
+    <mtable columnalign="right left" rowspacing="0.45em">
+      <mtr><mtd><mrow><mi>P</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mtd><mtd><mo>=</mo><mi>A</mi><mo>+</mo><mi>t</mi><mo>(</mo><mi>B</mi><mo>−</mo><mi>A</mi><mo>)</mo></mtd></mtr>
+      <mtr><mtd><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mtd><mtd><mo>=</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>t</mi><mo>)</mo><msub><mi>Z</mi><mn>1</mn></msub><mo>+</mo><mi>t</mi><mo>·</mo><msub><mi>Z</mi><mn>2</mn></msub></mtd></mtr>
+      <mtr><mtd><mrow><mi>x</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mtd><mtd><mo>=</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>t</mi><mo>)</mo><msub><mi>x</mi><mn>1</mn></msub><mo>+</mo><mi>t</mi><mo>·</mo><msub><mi>x</mi><mn>2</mn></msub></mtd></mtr>
+    </mtable>
+  </math>
+</div>
+
+<p>投影到像平面后，横向坐标是 <var>u</var>(<var>t</var>) = <var>n</var>·<var>x</var>(<var>t</var>)/<var>Z</var>(<var>t</var>)。屏幕上从 <var>A</var>′ 到 <var>B</var>′ 的参数 <var>s</var> 定义为「当前投影点离起点的距离，占整段投影长度的比例」：</p>
+
+<div class="mathblock">
+  <math display="block">
+    <mi>s</mi><mo>=</mo>
+    <mfrac>
+      <mrow><mrow><mi>u</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow><mo>−</mo><mrow><mi>u</mi><mo>(</mo><mn>0</mn><mo>)</mo></mrow></mrow>
+      <mrow><mrow><mi>u</mi><mo>(</mo><mn>1</mn><mo>)</mo></mrow><mo>−</mo><mrow><mi>u</mi><mo>(</mo><mn>0</mn><mo>)</mo></mrow></mrow>
+    </mfrac>
+    <mspace width="1.4em"></mspace>
+    <mo>（</mo><mn>0</mn><mo>≤</mo><mi>s</mi><mo>≤</mo><mn>1</mn><mo>）</mo>
+  </math>
+</div>
+
+<p>分子与分母都是两个投影坐标之差。用投影公式 <math class="inline"><mi>u</mi><mo>=</mo><mfrac><mrow><mi>n</mi><mi>x</mi></mrow><mi>Z</mi></mfrac></math> 代入，再通分即可；下面两段各算一个。</p>
+
+<p><strong>分子</strong>（当前投影点与起点投影之差）：</p>
+<div class="mathblock">
+  <math display="block">
+    <mtable columnalign="right left" rowspacing="0.5em">
+      <mtr>
+        <mtd><mrow><mi>u</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow><mo>−</mo><mrow><mi>u</mi><mo>(</mo><mn>0</mn><mo>)</mo></mrow></mtd>
+        <mtd><mo>=</mo><mfrac><mrow><mi>n</mi><mi>x</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mfrac><mo>−</mo><mfrac><mrow><mi>n</mi><msub><mi>x</mi><mn>1</mn></msub></mrow><msub><mi>Z</mi><mn>1</mn></msub></mfrac></mtd>
+      </mtr>
+      <mtr>
+        <mtd></mtd>
+        <mtd><mo>=</mo><mi>n</mi><mo>·</mo><mfrac><mrow><mrow><mo>[</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>t</mi><mo>)</mo><msub><mi>x</mi><mn>1</mn></msub><mo>+</mo><mi>t</mi><msub><mi>x</mi><mn>2</mn></msub><mo>]</mo></mrow><msub><mi>Z</mi><mn>1</mn></msub><mo>−</mo><msub><mi>x</mi><mn>1</mn></msub><mo>[</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>t</mi><mo>)</mo><msub><mi>Z</mi><mn>1</mn></msub><mo>+</mo><mi>t</mi><msub><mi>Z</mi><mn>2</mn></msub><mo>]</mo></mrow><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo><msub><mi>Z</mi><mn>1</mn></msub></mrow></mfrac></mtd>
+      </mtr>
+      <mtr>
+        <mtd></mtd>
+        <mtd><mo>=</mo><mi>n</mi><mo>·</mo><mfrac><mrow><mi>t</mi><mo>(</mo><msub><mi>x</mi><mn>2</mn></msub><msub><mi>Z</mi><mn>1</mn></msub><mo>−</mo><msub><mi>x</mi><mn>1</mn></msub><msub><mi>Z</mi><mn>2</mn></msub><mo>)</mo></mrow><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo><msub><mi>Z</mi><mn>1</mn></msub></mrow></mfrac></mtd>
+      </mtr>
+    </mtable>
+  </math>
+</div>
+
+<p class="mathnote">通分（公分母 <var>Z</var>(<var>t</var>)<var>Z</var><sub>1</sub>）后，分子里 (1−<var>t</var>)<var>x</var><sub>1</sub><var>Z</var><sub>1</sub> 与 −(1−<var>t</var>)<var>x</var><sub>1</sub><var>Z</var><sub>1</sub> 抵消，只剩 <var>t</var>(<var>x</var><sub>2</sub><var>Z</var><sub>1</sub> − <var>x</var><sub>1</sub><var>Z</var><sub>2</sub>)。</p>
+
+<p><strong>分母</strong>（整条投影线段的长度）：</p>
+<div class="mathblock">
+  <math display="block">
+    <mrow><mi>u</mi><mo>(</mo><mn>1</mn><mo>)</mo></mrow><mo>−</mo><mrow><mi>u</mi><mo>(</mo><mn>0</mn><mo>)</mo></mrow>
+    <mo>=</mo><mi>n</mi><mrow><mo>(</mo><mfrac><msub><mi>x</mi><mn>2</mn></msub><msub><mi>Z</mi><mn>2</mn></msub></mfrac><mo>−</mo><mfrac><msub><mi>x</mi><mn>1</mn></msub><msub><mi>Z</mi><mn>1</mn></msub></mfrac><mo>)</mo></mrow>
+    <mo>=</mo><mi>n</mi><mo>·</mo><mfrac><mrow><msub><mi>x</mi><mn>2</mn></msub><msub><mi>Z</mi><mn>1</mn></msub><mo>−</mo><msub><mi>x</mi><mn>1</mn></msub><msub><mi>Z</mi><mn>2</mn></msub></mrow><mrow><msub><mi>Z</mi><mn>1</mn></msub><msub><mi>Z</mi><mn>2</mn></msub></mrow></mfrac>
+  </math>
+</div>
+
+<p>分子分母相除，约掉公共因子 <math class="inline"><mi>n</mi><mo>(</mo><msub><mi>x</mi><mn>2</mn></msub><msub><mi>Z</mi><mn>1</mn></msub><mo>−</mo><msub><mi>x</mi><mn>1</mn></msub><msub><mi>Z</mi><mn>2</mn></msub><mo>)</mo></math>，得到 <var>t</var> 与 <var>s</var> 的真正关系：</p>
+
+<div class="mathblock">
+  <span class="mathlabel">投影参数 <var>s</var> 与三维参数 <var>t</var> 的换算</span>
+  <math display="block">
+    <mi>s</mi><mo>=</mo><mfrac><mrow><mi>t</mi><msub><mi>Z</mi><mn>2</mn></msub></mrow><mrow><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mrow></mfrac>
+    <mspace width="2.5em"></mspace>
+    <mo>,</mo><mspace width="1em"></mspace>
+    <mn>1</mn><mo>−</mo><mi>s</mi><mo>=</mo><mfrac><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>t</mi><mo>)</mo><msub><mi>Z</mi><mn>1</mn></msub></mrow><mrow><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mrow></mfrac>
+  </math>
+</div>
+
+<p class="mathnote">第二个式子是第一个把「<var>t</var> ↔ 1−<var>t</var>、<var>s</var> ↔ 1−<var>s</var>、<var>Z</var><sub>1</sub> ↔ <var>Z</var><sub>2</sub>」互换得到的（从另一端起算）。前提是 <var>x</var><sub>2</sub><var>Z</var><sub>1</sub> − <var>x</var><sub>1</sub><var>Z</var><sub>2</sub> ≠ 0，即线段在屏幕上不是退化成一点；退化时不需要插值。</p>
+
+<p>现在把两式各除以一个常数，再相加：</p>
+<div class="mathblock">
+  <math display="block">
+    <mtable columnalign="right left" rowspacing="0.45em">
+      <mtr><mtd><mfrac><mi>s</mi><msub><mi>Z</mi><mn>2</mn></msub></mfrac></mtd><mtd><mo>=</mo><mfrac><mi>t</mi><mrow><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mrow></mfrac></mtd></mtr>
+      <mtr><mtd><mfrac><mrow><mn>1</mn><mo>−</mo><mi>s</mi></mrow><msub><mi>Z</mi><mn>1</mn></msub></mfrac></mtd><mtd><mo>=</mo><mfrac><mrow><mn>1</mn><mo>−</mo><mi>t</mi></mrow><mrow><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mrow></mfrac></mtd></mtr>
+      <mtr><mtd><mtext>左边相加</mtext></mtd><mtd><mo>=</mo><mfrac><mrow><mi>t</mi><mo>+</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>t</mi><mo>)</mo></mrow><mrow><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mrow></mfrac><mo>=</mo><mfrac><mn>1</mn><mrow><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mrow></mfrac></mtd></mtr>
+    </mtable>
+  </math>
+</div>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">关键结论 · 屏幕上线性的是 <math class="inline"><mfrac><mn>1</mn><mstyle displaystyle="false"><mi>Z</mi></mstyle></mfrac></math>（即 <math class="inline"><mn>1</mn><mo>/</mo><mi>Z</mi></math>），不是 Z</span>
+  <math display="block">
+    <mfrac><mn>1</mn><mrow><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mrow></mfrac>
+    <mo>=</mo>
+    <mfrac><mrow><mn>1</mn><mo>−</mo><mi>s</mi></mrow><msub><mi>Z</mi><mn>1</mn></msub></mfrac>
+    <mo>+</mo>
+    <mfrac><mi>s</mi><msub><mi>Z</mi><mn>2</mn></msub></mfrac>
+  </math>
+</div>
+
+<p>检查端点：<var>s</var>=0 时 <math class="inline"><mfrac><mn>1</mn><mi>Z</mi></mfrac><mo>=</mo><mfrac><mn>1</mn><msub><mi>Z</mi><mn>1</mn></msub></mfrac></math>，即 <var>Z</var>=<var>Z</var><sub>1</sub>；<var>s</var>=1 时 <math class="inline"><mfrac><mn>1</mn><mi>Z</mi></mfrac><mo>=</mo><mfrac><mn>1</mn><msub><mi>Z</mi><mn>2</mn></msub></mfrac></math>，即 <var>Z</var>=<var>Z</var><sub>2</sub> ✓。</p>
+
+<h3>7.9.3 第二步：把属性 <var>a</var>(<var>t</var>) 换成 <var>a</var>(<var>s</var>)</h3>
+
+<p>属性在三维上是线性的：<math class="inline"><mrow><mi>a</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow><mo>=</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>t</mi><mo>)</mo><msub><mi>a</mi><mn>1</mn></msub><mo>+</mo><mi>t</mi><msub><mi>a</mi><mn>2</mn></msub></math>。从刚才的两个式子解出 <var>t</var> 和 1−<var>t</var>：</p>
+
+<div class="mathblock">
+  <math display="block">
+    <mi>t</mi><mo>=</mo><mfrac><mrow><mi>s</mi><mo>·</mo><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mrow><msub><mi>Z</mi><mn>2</mn></msub></mfrac>
+    <mspace width="2.5em"></mspace>
+    <mo>,</mo><mspace width="1em"></mspace>
+    <mn>1</mn><mo>−</mo><mi>t</mi><mo>=</mo><mfrac><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>s</mi><mo>)</mo><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mrow><msub><mi>Z</mi><mn>1</mn></msub></mfrac>
+  </math>
+</div>
+
+<p>代进 <var>a</var>(<var>t</var>) = (1−<var>t</var>)<var>a</var><sub>1</sub> + <var>t</var><var>a</var><sub>2</sub>，并把公因子 <var>Z</var>(<var>t</var>) 提出来：</p>
+
+<div class="mathblock">
+  <math display="block">
+    <mtable columnalign="right left" rowspacing="0.45em">
+      <mtr>
+        <mtd><mrow><mi>a</mi><mo>(</mo><mi>s</mi><mo>)</mo></mrow></mtd>
+        <mtd><mo>=</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>t</mi><mo>)</mo><msub><mi>a</mi><mn>1</mn></msub><mo>+</mo><mi>t</mi><msub><mi>a</mi><mn>2</mn></msub></mtd>
+      </mtr>
+      <mtr>
+        <mtd></mtd>
+        <mtd><mo>=</mo><mfrac><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>s</mi><mo>)</mo><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mrow><msub><mi>Z</mi><mn>1</mn></msub></mfrac><msub><mi>a</mi><mn>1</mn></msub>
+        <mo>+</mo><mfrac><mrow><mi>s</mi><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow></mrow><msub><mi>Z</mi><mn>2</mn></msub></mfrac><msub><mi>a</mi><mn>2</mn></msub></mtd>
+      </mtr>
+      <mtr>
+        <mtd></mtd>
+        <mtd><mo>=</mo><mrow><mi>Z</mi><mo>(</mo><mi>t</mi><mo>)</mo></mrow><mrow><mo>[</mo><mfrac><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>s</mi><mo>)</mo><msub><mi>a</mi><mn>1</mn></msub></mrow><msub><mi>Z</mi><mn>1</mn></msub></mfrac><mo>+</mo><mfrac><mrow><mi>s</mi><msub><mi>a</mi><mn>2</mn></msub></mrow><msub><mi>Z</mi><mn>2</mn></msub></mfrac><mo>]</mo></mrow></mtd>
+      </mtr>
+    </mtable>
+  </math>
+</div>
+
+<p>而第一步的结论是 <math class="inline"><mfrac><mn>1</mn><mi>Z</mi></mfrac><mo>=</mo><mi>D</mi><mo>,</mo></math>其中 <math class="inline"><mi>D</mi><mo>=</mo><mfrac><mrow><mn>1</mn><mo>−</mo><mi>s</mi></mrow><msub><mi>Z</mi><mn>1</mn></msub></mfrac><mo>+</mo><mfrac><mi>s</mi><msub><mi>Z</mi><mn>2</mn></msub></mfrac></math>，于是 <var>Z</var>(<var>t</var>) = 1/<var>D</var>。代入上面的 <var>Z</var>(<var>t</var>) 并整理：</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">透视校正插值公式（线段版）</span>
+  <math display="block">
+    <mrow><mi>a</mi><mo>(</mo><mi>s</mi><mo>)</mo></mrow><mo>=</mo>
+    <mfrac>
+      <mrow>
+        <mfrac><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>s</mi><mo>)</mo><msub><mi>a</mi><mn>1</mn></msub></mrow><msub><mi>Z</mi><mn>1</mn></msub></mfrac>
+        <mo>+</mo>
+        <mfrac><mrow><mi>s</mi><msub><mi>a</mi><mn>2</mn></msub></mrow><msub><mi>Z</mi><mn>2</mn></msub></mfrac>
+      </mrow>
+      <mrow>
+        <mfrac><mrow><mn>1</mn><mo>−</mo><mi>s</mi></mrow><msub><mi>Z</mi><mn>1</mn></msub></mfrac>
+        <mo>+</mo>
+        <mfrac><mi>s</mi><msub><mi>Z</mi><mn>2</mn></msub></mfrac>
+      </mrow>
+    </mfrac>
+  </math>
+</div>
+
+<div class="callout key">
+  <span class="tag">记忆句</span>
+  <p><strong>分子在屏幕上线性插 <math class="inline"><mi>a</mi><mo>/</mo><mi>Z</mi></math>，分母在屏幕上线性插 <math class="inline"><mfrac><mrow>1</mrow><mrow><mi>Z</mi></mrow></mfrac></math>，两者一除。</strong>算法就是三步：</p>
+  <ol>
+    <li><strong>分母</strong>：屏幕空间线性插值 <var>1/Z</var>，得到 <var>D</var> = (1−<var>s</var>)/<var>Z</var><sub>1</sub> + <var>s</var>/<var>Z</var><sub>2</sub>；顺带得到真实深度 <var>Z</var> = 1/<var>D</var>。</li>
+    <li><strong>分子</strong>：屏幕空间线性插值 <math class="inline"><mi>a</mi><mo>/</mo><mi>Z</mi></math>，得到 <var>N</var> = (1−<var>s</var>)<var>a</var><sub>1</sub>/<var>Z</var><sub>1</sub> + <var>s</var><var>a</var><sub>2</sub>/<var>Z</var><sub>2</sub>。</li>
+    <li><strong>相除</strong>：<var>a</var> = <var>N</var> / <var>D</var>。</li>
+  </ol>
+</div>
+
+<div class="callout exam">
+  <span class="tag">代数字：屏幕中点的属性为什么是 0.2 而不是 0.5</span>
+  <p>取 <var>Z</var><sub>1</sub>=1、<var>Z</var><sub>2</sub>=4，属性 <var>a</var><sub>1</sub>=0、<var>a</var><sub>2</sub>=1，屏幕中点 <var>s</var>=0.5：</p>
+  <div class="mathblock">
+    <math display="block">
+      <mtable columnalign="right left" rowspacing="0.4em">
+        <mtr><mtd><mn>1</mn><mo>/</mo><mi>Z</mi></mtd><mtd><mo>=</mo><mn>0.5</mn><mo>·</mo><mfrac><mn>1</mn><mn>1</mn></mfrac><mo>+</mo><mn>0.5</mn><mo>·</mo><mfrac><mn>1</mn><mn>4</mn></mfrac><mo>=</mo><mn>0.625</mn></mtd><mtd><mo>⇒</mo></mtd><mtd><mi>Z</mi><mo>=</mo><mn>1.6</mn></mtd></mtr>
+        <mtr><mtd><mi>a</mi><mo>/</mo><mi>Z</mi></mtd><mtd><mo>=</mo><mn>0.5</mn><mo>·</mo><mfrac><mn>0</mn><mn>1</mn></mfrac><mo>+</mo><mn>0.5</mn><mo>·</mo><mfrac><mn>1</mn><mn>4</mn></mfrac><mo>=</mo><mn>0.125</mn></mtd><mtd></mtd><mtd></mtd></mtr>
+        <mtr><mtd><mi>a</mi></mtd><mtd><mo>=</mo><mfrac><mrow><mi>a</mi><mo>/</mo><mi>Z</mi></mrow><mrow><mn>1</mn><mo>/</mo><mi>Z</mi></mrow></mfrac><mo>=</mo><mfrac><mn>0.125</mn><mn>0.625</mn></mfrac><mo>=</mo><mn>0.2</mn></mtd><mtd></mtd><mtd></mtd></mtr>
+      </mtable>
+    </math>
+  </div>
+  <p>正确答案是 <strong>0.2</strong>，不是直接在屏幕上线性插的 0.5。反验：由 <math class="inline"><mi>s</mi><mo>=</mo><mfrac><mrow><mi>t</mi><msub><mi>Z</mi><mn>2</mn></msub></mrow><mrow><mi>Z</mi></mrow></mfrac></math> 得 <math class="inline"><mi>t</mi><mo>=</mo><mfrac><mrow><mi>s</mi><mi>Z</mi></mrow><msub><mi>Z</mi><mn>2</mn></msub></mfrac><mo>=</mo><mfrac><mrow><mn>0.5</mn><mo>×</mo><mn>1.6</mn></mrow><mn>4</mn></mfrac><mo>=</mo><mn>0.2</mn></math>，三维上 <var>a</var> = (1−0.2)·0 + 0.2·1 = 0.2 ✓。</p>
+  <p>直觉：屏幕中点偏向了近端的属性——远处那一半在屏幕上被压缩了。</p>
+</div>
+
+<div class="demo">
+  <canvas id="persp-canvas" width="420" height="300"></canvas>
+  <div class="controls">
+    <label>远端距离 <var>Z</var><sub>2</sub> = <span class="val" id="pers-z2v">4.0</span>
+      <input type="range" id="pers-z2" min="2" max="8" value="4" step="0.5"></label>
+    <label>屏幕位置 <var>s</var> = <span class="val" id="pers-sv">0.50</span>
+      <input type="range" id="pers-s" min="0" max="1" value="0.5" step="0.05"></label>
+    <pre id="pers-readout" class="readout"></pre>
+  </div>
+</div>
+
+<h3>7.9.4 三角形的版本：用屏幕重心坐标 <var>λ</var></h3>
+
+<p>把线段中的屏幕参数 <var>s</var> 换成屏幕空间重心坐标（7.3.5 的 <var>λ</var><sub>0</sub>、<var>λ</var><sub>1</sub>、<var>λ</var><sub>2</sub>，均 ≥ 0 且和为 1），公式原样成立：在每个像素中心 <var>p</var> 处，先用边函数算出屏幕重心坐标，再对三个顶点做透视校正插值。</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">透视校正插值（三角形版）· <var>a</var><sub>i</sub> 是顶点 <var>i</var> 的属性，<var>Z</var><sub>i</sub> 是顶点 <var>i</var> 的正轴向深度</span>
+  <math display="block">
+    <mrow><mi>a</mi><mo>(</mo><mi>p</mi><mo>)</mo></mrow><mo>=</mo>
+    <mfrac>
+      <mrow>
+        <mfrac><mrow><msub><mi>λ</mi><mn>0</mn></msub><msub><mi>a</mi><mn>0</mn></msub></mrow><msub><mi>Z</mi><mn>0</mn></msub></mfrac>
+        <mo>+</mo>
+        <mfrac><mrow><msub><mi>λ</mi><mn>1</mn></msub><msub><mi>a</mi><mn>1</mn></msub></mrow><msub><mi>Z</mi><mn>1</mn></msub></mfrac>
+        <mo>+</mo>
+        <mfrac><mrow><msub><mi>λ</mi><mn>2</mn></msub><msub><mi>a</mi><mn>2</mn></msub></mrow><msub><mi>Z</mi><mn>2</mn></msub></mfrac>
+      </mrow>
+      <mrow>
+        <mfrac><msub><mi>λ</mi><mn>0</mn></msub><msub><mi>Z</mi><mn>0</mn></msub></mfrac>
+        <mo>+</mo>
+        <mfrac><msub><mi>λ</mi><mn>1</mn></msub><msub><mi>Z</mi><mn>1</mn></msub></mfrac>
+        <mo>+</mo>
+        <mfrac><msub><mi>λ</mi><mn>2</mn></msub><msub><mi>Z</mi><mn>2</mn></msub></mfrac>
+      </mrow>
+    </mfrac>
+  </math>
+</div>
+
+<p>其中 <math class="inline"><msub><mi>λ</mi><mi>i</mi></msub><mo>=</mo><mfrac><mrow><msub><mi>E</mi><mtext>对边</mtext></msub><mo>(</mo><mi>p</mi><mo>)</mo></mrow><mrow><mn>2</mn><mi>S</mi></mrow></mfrac></math>（<var>i</var> = 0, 1, 2）是屏幕像素中心处的边函数重心坐标，就是 7.3.5 的 <var>λ</var><sub>0</sub> = <var>E</var><sub>12</sub>(<var>p</var>)/2<var>S</var> 等，注意顶点编号与对边的关系。</p>
+
+<p>这是给颜色、纹理坐标 (<var>u</var>, <var>v</var>)、法向、世界坐标等<strong>三维线性属性</strong>用的透视校正插值。<strong>不要</strong>把它套到深度缓冲里存的 <var>z</var><sub>ndc</sub> 上——下一小节解释为什么不需要。</p>
+
+<h3>7.9.5 那深度能不能直接线性插？看存的是什么</h3>
+
+<p>存的是 <var>z</var><sub>ndc</sub>（大多数硬件）时，<var>z</var><sub>ndc</sub> 本身已经是 1/<var>Z</var> 的<strong>一次函数</strong>（本课参数下是 <var>z</var><sub>ndc</sub> = 2 − 60/<var>Z</var>；一般投影矩阵下是 <var>z</var><sub>ndc</sub> = −<var>A</var> + <var>B</var>/<var>Z</var>）。而 1/<var>Z</var> 在屏幕上线性，<strong>一次函数的复合仍然是线性的</strong>——所以 <var>z</var><sub>ndc</sub> 本身在屏幕上就是线性的，直接用屏幕重心坐标插顶点的 <var>z</var><sub>ndc</sub> 是<strong>精确</strong>的，不需要透视校正。</p>
+
+<p>记三个顶点的 NDC 深度为 <var>z</var><sub>0</sub>、<var>z</var><sub>1</sub>、<var>z</var><sub>2</sub>（这里 <var>z</var><sub>i</sub> 是 <var>z</var><sub>ndc</sub> 值，别和正深度 <var>Z</var><sub>i</sub> 弄混）：</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">深度缓冲存 z<sub>ndc</sub>（或窗口深度）时：直接线性插就精确</span>
+  <math display="block">
+    <msub><mi>z</mi><mtext>ndc</mtext></msub><mo>(</mo><mi>p</mi><mo>)</mo><mo>=</mo>
+    <msub><mi>λ</mi><mn>0</mn></msub><msub><mi>z</mi><mn>0</mn></msub>
+    <mo>+</mo><msub><mi>λ</mi><mn>1</mn></msub><msub><mi>z</mi><mn>1</mn></msub>
+    <mo>+</mo><msub><mi>λ</mi><mn>2</mn></msub><msub><mi>z</mi><mn>2</mn></msub>
+  </math>
+</div>
+
+<p>硬件也靠这一点，用三角形深度平面方程逐像素加一个增量更新深度，一次乘法都不用。深度缓冲通常存 <var>z</var><sub>ndc</sub> 或窗口深度（它是 <var>z</var><sub>ndc</sub> 的仿射变换），所以硬件深度测试可以直接用屏幕线性的重心插值。</p>
+
+<p>但如果你的深度缓冲存的是<strong>线性轴向距离 <var>Z</var></strong>（某些软件渲染器或算法需要真实距离），它<strong>不</strong>是屏幕线性的，必须先插 <var>1/Z</var> 再取倒数：</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">深度缓冲存真实轴向深度 Z 时：先屏幕线性插 1/Z，再取倒数</span>
+  <math display="block">
+    <mtable columnalign="center" rowspacing="0.45em">
+      <mtr><mtd>
+        <mfrac><mn>1</mn><mrow><mrow><mi>Z</mi><mo>(</mo><mi>p</mi><mo>)</mo></mrow></mrow></mfrac>
+        <mo>=</mo>
+        <mfrac><msub><mi>λ</mi><mn>0</mn></msub><msub><mi>Z</mi><mn>0</mn></msub></mfrac>
+        <mo>+</mo><mfrac><msub><mi>λ</mi><mn>1</mn></msub><msub><mi>Z</mi><mn>1</mn></msub></mfrac>
+        <mo>+</mo><mfrac><msub><mi>λ</mi><mn>2</mn></msub><msub><mi>Z</mi><mn>2</mn></msub></mfrac>
+        <mo>≡</mo><mi>D</mi>
+      </mtd></mtr>
+      <mtr><mtd>
+        <mrow><mi>Z</mi><mo>(</mo><mi>p</mi><mo>)</mo></mrow><mo>=</mo>
+        <mfrac><mn>1</mn><mi>D</mi></mfrac>
+        <mo>=</mo>
+        <mfrac>
+          <mn>1</mn>
+          <mrow>
+            <mfrac><msub><mi>λ</mi><mn>0</mn></msub><msub><mi>Z</mi><mn>0</mn></msub></mfrac>
+            <mo>+</mo><mfrac><msub><mi>λ</mi><mn>1</mn></msub><msub><mi>Z</mi><mn>1</mn></msub></mfrac>
+            <mo>+</mo><mfrac><msub><mi>λ</mi><mn>2</mn></msub><msub><mi>Z</mi><mn>2</mn></msub></mfrac>
+          </mrow>
+        </mfrac>
+      </mtd></mtr>
+    </mtable>
+  </math>
+</div>
+
+<p class="mathnote">左边两个公式里的 <var>λ</var><sub>i</sub> 都是屏幕空间的重心坐标（边函数直接给出的那个，<strong>不需要</strong>做任何深度校正）。</p>
+
+<div class="callout pitfall">
+  <span class="tag">三个高频错误</span>
+  <ol>
+    <li><strong>直接在屏幕上线性插 <var>Z</var> 或属性</strong>：小三角形看不出，贴大纹理 / 近大远小显著时立刻歪（近处拉伸、远处压缩）。</li>
+    <li><strong>以为 <var>z</var><sub>ndc</sub> 也要透视校正</strong>：不用。<var>z</var><sub>ndc</sub> 是 1/<var>Z</var> 的一次函数，屏幕线性；只有存距离 <var>Z</var>（或相机 <var>z</var><sub>cam</sub>）时才要先插 1/<var>Z</var> 再取倒数。</li>
+    <li><strong>把 <var>z</var><sub>ndc</sub> 当距离用</strong>：<var>z</var><sub>ndc</sub> 是 [−1, 1] 的刻度，<var>z</var><sub>ndc</sub>=0 的面在距离 30 处（本课参数），不是贴着相机；<var>z</var><sub>ndc</sub>=0.5 在距离 40 处。要距离必须反算 <var>Z</var> = 60/(2 − <var>z</var><sub>ndc</sub>)（一般 <var>Z</var> = −<var>z</var><sub>cam</sub>）。它不是均匀刻度，这正是下一节的精度问题。</li>
+  </ol>
+</div>
+
+<div class="callout pitfall">
+  <span class="tag">7.5.7 的真实踩坑：把重心坐标的权重接错位</span>
+  <p>笔记作者曾写过 <code>z = w1*a.z + w2*b.z + w0*c2.z</code>（把 a、b 权重对调），背面插出了「比前面还近」的假深度（−0.02），轮廓上多出 12 个毛刺像素。修好权重 <code>z = w2*a.z + w1*b.z + w0*c2.z</code> 后，关掉背面剔除画面也完全正确。教训：① 看「某个像素被谁抢走」先检查插值值的权重下标，再怀疑算法；② 统计「最终占住多少个像素」要扫最终结果（id 缓冲），不能把「赢过几次」相加——中间被盖掉的胜利也算了进去；③ 面积接近 0 的三角形要显式丢弃，否则浮点误差会拉出一条线的片元。</p>
+</div>
+
+<h2 id="sec710">7.10 半透明：α 混合 <span class="en">Alpha Blending</span></h2>
+
+<p>到这里为止，我们处理的都是<strong>不透明</strong>表面：一个像素要么是玻璃的颜色，要么是玻璃后面墙的颜色，二选一。可现实里还有<strong>半透明</strong>的东西——有色玻璃、婚纱、烟雾、水。隔着半透明的玻璃看墙，你<strong>同时</strong>看到两种颜色，只是玻璃的颜色更浓、墙的颜色更淡。这一节讲怎么在像素里把两层颜色「叠」起来。下面这张卡先把 7.10–7.13 里会第一次出现的新词解释一遍；读后面正文时遇到不认识的词，回到这里查。</p>
+
+<div class="callout intuition">
+  <span class="tag">新词速查 · 7.10–7.13 会用到的词（第一次出现都在这里解释过）</span>
+  <div class="jargon">
+    <div class="jitem"><b>α（读作 alpha）· 不透明度</b><span class="jen">opacity / alpha</span>一个 0 到 1 的数：0 表示完全透明（像空气，看不见），1 表示完全不透明（像砖墙），0.5 表示半透明（像淡茶色玻璃）。α 是片元「颜色」之外的第四个通道，写作 RGBA 里的 A。</div>
+    <div class="jitem"><b>混合 · blending</b><span class="jen">blend</span>把新来的片元颜色和帧缓冲里已有的旧颜色按比例合成一个新颜色，再写回缓冲。不是覆盖，是「调色」。</div>
+    <div class="jitem"><b>over 运算</b><span class="jen">over</span>半透明合成的基本规则，读作「新层盖在旧层<em>之上</em>」：新层贡献 α 份自己的颜色，旧层透过来的部分是 (1−α) 份。本节的混合公式就是它。</div>
+    <div class="jitem"><b>预乘 alpha</b><span class="jen">premultiplied alpha</span>一种存储约定：颜色在存进来之前先乘过 α（所以叫「预」乘）。存成 (αR, αG, αB, α) 而不是 (R, G, B, α)。本节公式用的是<strong>非预乘</strong>的 (R,G,B,α)。</div>
+    <div class="jitem"><b>pass（渲染遍）</b><span class="jen">render pass</span>把整套物体从头到尾画一遍叫一个 pass。同一个场景可以分两个 pass 画：第一遍只画不透明物体，第二遍只画透明物体。</div>
+    <div class="jitem"><b>深度写入</b><span class="jen">depth write</span>片元通过深度测试后，要不要顺手把它的深度写进深度缓冲。可以「测试开着、但只比不写」。</div>
+    <div class="jitem"><b>z-fighting（深度冲突）</b><span class="jen">z-fighting</span>两个表面真实深度很接近（或相同），存进有限的深度缓冲后分不出谁更近，像素在两种颜色间闪来闪去。</div>
+    <div class="jitem"><b>共面几何</b><span class="jen">coplanar</span>两个面躺在同一个平面上（比如墙上贴着一层海报、或同一个三角形被画了两遍）。二者深度处处相等，最容易 z-fighting。</div>
+    <div class="jitem"><b>reverse-Z / 对数深度</b><span class="jen">reverse-Z / logarithmic depth</span>两种重新分配深度精度的技巧：把近处的深度值放大、远处的压小；或让深度随距离按对数变化。名字知道即可，考试不要求推导。</div>
+    <div class="jitem"><b>polygon offset（深度偏置）</b><span class="jen">polygon offset</span>故意把一个面的深度整体往近处（或远处）挪一点点，让共面的两个面分出一点深度差，避免打架。</div>
+    <div class="jitem"><b>shader（着色器）</b><span class="jen">shader</span>运行在 GPU 上的小程序，程序员自己写，决定「顶点摆到哪」「片元是什么颜色」。</div>
+    <div class="jitem"><b>固定功能</b><span class="jen">fixed-function</span>GPU 里电路焊死的步骤，不能换成你自己的程序，只能开/关或调参数（比如深度测试的比较方向）。</div>
+    <div class="jitem"><b>裁剪 · clip / 近裁剪面</b><span class="jen">clipping / near plane</span>裁剪是第 5 课学的：把落在屏幕外的几何切掉。7.1、7.2 里讲的「裁剪空间」「近裁剪面（near plane）」是投影变换里的名词，指定义可见范围的边界（本课 near 面在 Z=20 处）；7.11 还会提到「近裁剪面设得太小」，说的就是它。和第 5 课的屏幕裁剪是同一思想在不同阶段的延伸，别被名字吓到。</div>
+    <div class="jitem"><b>ROP · 光栅操作单元</b><span class="jen">Raster Operations</span>GPU 最后一级负责「写像素」的硬件，管深度测试、模板测试、混合、写帧缓冲。Output Merging（输出合并）是这一阶段的名字，ROP 是干活的单元，两者说的是同一站。</div>
+    <div class="jitem"><b>模板测试 · 模板缓冲</b><span class="jen">stencil test / stencil buffer</span>额外一块每像素一个整数的缓冲，像「遮罩模板」：整数满足条件才允许写像素。用来做轮廓、遮罩、阴影体等；本课不展开，只要知道帧缓冲旁边还有这么一块。</div>
+    <div class="jitem"><b>discard</b><span class="jen">discard</span>着色器里的一条指令：这个片元我不要了，直接扔掉（比如贴图 α 为 0 的地方）。它会让硬件没法提前做深度测试，所以 7.13 的 Early-Z 要提它。</div>
+    <div class="jitem"><b>alpha test / alpha-to-coverage</b><span class="jen">alpha test / alpha-to-coverage</span>两种利用 α 来决定「这个像素要不要」的机制：前者 α 小于阈值就丢弃片元；后者把 α 变成 MSAA 子样本的覆盖率。本课只提到名字，不考。</div>
+    <div class="jitem"><b>OIT · 顺序无关透明</b><span class="jen">Order-Independent Transparency</span>一类「不靠排序也能把多层透明叠对」的进阶技术：例如给每个像素存一列透明层（逐像素链表 / A-Buffer），最后统一合成。名字和思路知道即可。</div>
+    <div class="jitem"><b>深度剥离 · depth peeling</b><span class="jen">depth peeling</span>一种逐层处理透明的方法：第一遍只画最靠前的一层，把它「剥掉」，第二遍画下一层，类推，最后把各层从后往前合成。了解即可。</div>
+    <div class="jitem"><b>加权混合</b><span class="jen">weighted blended OIT</span>OIT 的一种近似做法：不存所有层，而是按权重把各层颜色直接累加，速度快但不是精确排序结果。了解即可。</div>
+  </div>
+</div>
+
+<h3>7.10.1 公式：新颜色占 α，旧颜色占 1−α</h3>
+
+<p>先看一个像素上只有一层半透明物体的情况。假设帧缓冲里已经有旧颜色 <var>c</var><sub>old</sub>（比如蓝墙），现在一个新片元带着新颜色 <var>c</var><sub>new</sub>（比如红玻璃，α=0.5）到来。不透明时我们会用 <var>c</var><sub>new</sub> 覆盖 <var>c</var><sub>old</sub>；半透明时则是「混合」：</p>
+
+<div class="formula"><pre class="mat">c = α · c_new + (1 − α) · c_old        （非预乘 alpha）</pre></div>
+
+<p>读法：新片元贡献 <strong>α</strong> 份自己的颜色，旧颜色贡献剩下的 <strong>1−α</strong> 份。α=0.5 就是一半一半。</p>
+
+<p>例：α=0.5，新片元红色 (1,0,0)，缓冲里已有蓝色 (0,0,1)：<code>c = 0.5(1,0,0)+0.5(0,0,1) = (0.5,0,0.5)</code> 紫色。</p>
+
+<div class="callout pitfall">
+  <span class="tag">为什么「哪个先画结果就不一样」——先把直觉建立起来</span>
+  <p>α 只作用在「新来的这一层」上，因此新层可以遮住旧层一部分，旧层却遮不住新层。于是同两层玻璃，先叠红的再叠绿的，和先叠绿的再叠红的，透出来的比例不同。下一小节用数字验证。</p>
+</div>
+
+<h3>7.10.2 混合不满足交换律：同一组数字换顺序变颜色</h3>
+
+<p>背景白色 <var>bg</var>=(1,1,1)，A 红色 α<sub>A</sub>=0.5，B 绿色 α<sub>B</sub>=0.5：</p>
+
+<table>
+  <thead><tr><th>顺序</th><th>第一步</th><th>第二步</th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td>先 A 后 B</td><td>A 盖白：0.5(1,0,0)+0.5(1,1,1)=(1,0.5,0.5)</td><td>B 盖前：0.5(0,1,0)+0.5(1,0.5,0.5)</td><td><code>(0.5, 0.75, 0.25)</code></td></tr>
+    <tr><td>先 B 后 A</td><td>B 盖白：0.5(0,1,0)+0.5(1,1,1)=(0.5,1,0.5)</td><td>A 盖前：0.5(1,0,0)+0.5(0.5,1,0.5)</td><td><code>(0.75, 0.5, 0.25)</code></td></tr>
+  </tbody>
+</table>
+
+<p>绿色分量 0.75 对 0.5，肉眼看得出。拖动滑块换 α 自己验证：</p>
+
+<div class="demo stack">
+  <div class="controls">
+    <label>A（远，红）α<sub>A</sub> = <span class="val" id="alpha-av">0.5</span>
+      <input type="range" id="alpha-a" min="0" max="1" step="0.05" value="0.5"></label>
+    <label>B（近，绿）α<sub>B</sub> = <span class="val" id="alpha-bv">0.5</span>
+      <input type="range" id="alpha-b" min="0" max="1" step="0.05" value="0.5"></label>
+    <div class="alpha-results">
+      <div class="alpha-box">
+        先 A（远）后 B（近）→ <strong>正确顺序</strong>
+        <div class="alpha-swatch" id="alpha-ab"></div>
+        <code id="alpha-ab-txt"></code>
+      </div>
+      <div class="alpha-box">
+        先 B（近）后 A（远）→ 顺序反了
+        <div class="alpha-swatch" id="alpha-ba"></div>
+        <code id="alpha-ba-txt"></code>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h3>7.10.3 所以透明面必须怎么画</h3>
+
+<p>把上面的观察翻译成规则，一共三条：</p>
+
+<ol>
+  <li><strong>从远到近（back-to-front）</strong>叠：先画离相机远的透明面，再画近的。这和 7.6 画家算法的方向一致，原因也一样——后画的会盖住先画的。</li>
+  <li><strong>放在所有不透明物体之后</strong>：先让不透明物体占好像素，再往上叠透明层。</li>
+  <li><strong>不能只靠 Z-Buffer</strong>：纯深度测试只保留最近的一个片元，较远的透明层已经被丢掉，没法参与混合。</li>
+</ol>
+
+<h4>具体操作：分成「不透明的一遍」和「透明的一遍」</h4>
+
+<p>实际渲染管线的做法是把两件事拆成两个 <strong>pass</strong>（一遍渲染）：</p>
+
+<ol>
+  <li><strong>不透明 pass</strong>：打开深度测试和深度写入，按任意顺序画所有不透明物体（可配合背面剔除）。画完，每个像素的深度缓冲里已经存着离相机最近的不透明表面。</li>
+  <li><strong>透明 pass</strong>：先把透明面按到相机的距离<strong>从远到近排序</strong>；然后打开混合、<strong>打开深度测试</strong>、<strong>关闭深度写入</strong>，逐层画。</li>
+</ol>
+
+<div class="callout key">
+  <span class="tag">为什么透明 pass「比深度、但不写深度」？</span>
+  <p><strong>要开深度测试</strong>：是为了让不透明物体继续挡住它后面的透明片元——玻璃在你手里，后面的透明层不应该穿墙透出来。</p>
+  <p><strong>要关深度写入</strong>：因为透明层的顺序已经交给「从远到近排序」了。如果每叠一层都写深度，近的透明层会把远处透明层的深度「压过去」，后面的层就再也过不了测试、被丢掉了——我们明明要它参与混合。<strong>用排序决定透明层之间的先后，用深度测试决定「不透明墙」挡不挡它。</strong></p>
+  <p>通常还要关闭透明物体的背面剔除，或者渲染它的两面，这样玻璃前后两个内壁都能透出来。若相机进入透明物体内部、或透明面与不透明面贴得很近而排序出问题，也可以退回最朴素的做法：<strong>所有东西放在同一个 pass，整体从远到近排序后依次画</strong>。</p>
+</div>
+
+<h4>进阶：透明为什么比不透明难</h4>
+
+<p>多个透明物体互相穿插、互相遮挡时，连「谁在前谁在后」都可能排不出来（和第 7.6 节画家算法失效的情况一样）。于是有几种不依赖排序的思路，考试只需知道名字：</p>
+
+<ul>
+  <li><strong>深度剥离 depth peeling</strong>：一遍只画最靠前一层的透明片元，然后把它「剥掉」，下一遍画第二层，直到全部剥完，最后从后往前把各层合成。</li>
+  <li><strong>OIT（顺序无关透明）</strong>：不排序，而是给每个像素留一个列表，把落进来的所有透明片元都存下来，最后统一合成；或者用<strong>加权混合</strong>这类近似做法直接累加。A-Buffer 是 OIT 的一种经典实现。</li>
+</ul>
+
+<h4>进阶细节（选读，不影响后面）</h4>
+
+<ul>
+  <li>α=1 的片元和不透明物体一样，可以正常写深度；α=0 完全透明，可以直接跳过。</li>
+  <li>本课假设一个像素每次只收到一个片元。真实 GPU 常按 2×2 的像素组一起处理，同一三角形覆盖的像素可能各自混合，概念上不影响理解。</li>
+  <li>OpenGL 里的调用 <code>glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)</code> 实现的就是本节的公式。<strong>预乘 alpha</strong> 是另一种颜色存储约定（颜色在存进来前先乘过 α），公式长成 <code>c = c_new_premult + (1−α)c_old</code>，不要和本节的非预乘公式混用。</li>
+  <li>如果要同时合成「不透明度 α 本身」，用 <code>α_out = α_new + (1−α_new)·α_old</code>。</li>
+</ul>
+
+<h2 id="sec711">7.11 深度精度与 z-fighting</h2>
+
+<div class="callout intuition">
+  <span class="tag">先把问题问对：深度缓冲存的数是有限的</span>
+  <p>Z-Buffer 存的是有限位宽的浮点数（比如 24 位）。就像用一把刻度有限的小尺子量东西：越远的地方，刻度越粗。粗到一定程度，两个本来差一点点的物体读数一样，屏幕就不知道该显示谁了。这一节解释刻度为什么越远越粗、会发生什么、怎么缓解。</p>
+</div>
+
+<p>Z-Buffer 用一块有限位宽的浮点缓冲存 z<sub>ndc</sub>。由 <code>z_ndc = 2 − 60/Z</code> 对 Z 求导：<code>dz_ndc/dZ = 60/Z²</code>。近处（Z=20）每单位距离对应深度变化约 0.15；远处（Z=60）只有约 0.0167。同样的深度位宽，近处分得细、远处分得粗——<strong>大部分深度精度花在了离相机很近的地方</strong>。</p>
+
+<p>「深度量化步长」就是这块缓冲能分辨的最小深度差（刻度尺最小的那一格）。当两个表面在远处的真实深度相差小于这一格时，它们会映射到同一个深度值：哪个显出来取决于舍入的微小误差，相机/物体稍微一动，像素在两种颜色之间跳——这叫 <strong>z-fighting（深度冲突）</strong>，表现为闪烁、条纹状的破面。最容易出现的是<strong>共面</strong>几何（两个面几乎或完全在同一个平面上）。</p>
+
+<table>
+  <thead><tr><th>原因</th><th>缓解办法</th></tr></thead>
+  <tbody>
+    <tr><td>近裁剪面（near plane）设得太小（如 0.001）：近处把深度范围占满，远处几乎没精度</td><td><strong>把近裁剪面 n 调大</strong>到场景允许的最大值（不要随便设 0.01 或更小）</td></tr>
+    <tr><td>深度缓冲位数不够</td><td>用 24 位 / 32 位深度缓冲，少用 16 位</td></tr>
+    <tr><td>深度映射非线性（标准投影的近细远粗）</td><td><strong>reverse-Z（反转深度）</strong>：把近平面映射到 1、远平面映射到 0，配合浮点深度重新分配精度；或<strong>对数深度</strong>让深度按 log 变化</td></tr>
+    <tr><td>共面几何（同一平面重复绘制）</td><td>避免重复面；或使用 <strong>polygon offset（深度偏置）</strong>：给某个面一个固定的小深度偏移，让二者分出高低</td></tr>
+  </tbody>
+</table>
+
+<p>而画家算法的「精度问题」不是数值误差：它根本不做逐像素的数值比较，而是<strong>每个面只取一个代表值</strong>（面中心深度）。大面、长条面的中心不代表整张面，就会排错序——这是<strong>模型粒度</strong>的问题，不是浮点数的问题。</p>
+
+<h2 id="sec712">7.12 三种方法怎么选</h2>
+
+<div class="callout intuition">
+  <span class="tag">这节只是把前面的结论排成一张决策表</span>
+  <p>背面剔除、画家算法、Z-Buffer（以及透明时的排序混合）都已经在上面学过。下面按「你的场景是什么样」选工具。不需要记新词。</p>
+</div>
+
+<table>
+  <thead><tr><th>你的情况</th><th>选谁</th><th>理由</th></tr></thead>
+  <tbody>
+    <tr><td>封闭不透明实体（立方体、人物）</td><td><strong>先背面剔除，再 Z-Buffer</strong></td><td>剔除砍掉背面片元，Z-Buffer 保证像素正确</td></tr>
+    <tr><td>面数很少、互不穿插</td><td>画家算法（也可与剔除联用）</td><td>不用额外缓冲，排一次就完事</td></tr>
+    <tr><td>有穿插 / 循环遮挡</td><td>Z-Buffer（或先切面）</td><td>整面排序无解；Z-Buffer 逐像素比</td></tr>
+    <tr><td>半透明</td><td>不透明 pass（Z-Buffer）+ 透明 pass 从远到近排序 α 混合（或 OIT）</td><td>纯深度测试只留最近，透明需要远处也参与混合</td></tr>
+    <tr><td>作业只画一个立方体</td><td>三者都能出正确画面</td><td>但考试要能说清区别与限制，以及为什么实际用「背面剔除 + Z-Buffer」</td></tr>
+  </tbody>
+</table>
+
+<h2 id="sec713">7.13 真实 GPU 流水线：四个阶段与帧缓冲</h2>
+
+<div class="callout intuition">
+  <span class="tag">为什么突然冒出 shader、可编程、固定功能这些词？</span>
+  <p>前面几节都是在讲「算法」。这一节换一个视角：同一堆算法，在真实显卡里<strong>被分到哪几站去做、哪些站可以自己写程序、哪些站电路焊死</strong>。名字看着新，但每一站做的工作你都已经学过——只是给它们起了英文名。先把词对应上，再读下面的表就顺了：</p>
+</div>
+
+<table>
+  <thead><tr><th>课里已经学过的算法</th><th>搬到 GPU 里叫什么</th><th>在哪一站</th><th>能不能自己写代码控制</th></tr></thead>
+  <tbody>
+    <tr><td>顶点变换、投影、把顶点组装成三角形</td><td>顶点处理 Vertex Processing</td><td>①</td><td>能，写 <strong>vertex shader</strong></td></tr>
+    <tr><td>边函数、扫描转换、重心坐标插值</td><td>光栅化 Rasterization</td><td>②</td><td>不能，电路固定</td></tr>
+    <tr><td>算每个片元的颜色（光照、纹理）</td><td>片元处理 Fragment Processing</td><td>③</td><td>能，写 <strong>fragment shader</strong></td></tr>
+    <tr><td>深度测试、模板测试、α 混合、写帧缓冲</td><td>输出合并 Output Merging</td><td>④</td><td>不能写代码，只能开关/调参数</td></tr>
+  </tbody>
+</table>
+
+<p>把这张表展开成完整版：</p>
+
+<table>
+  <thead><tr><th>阶段</th><th>英文</th><th>干什么</th><th>可编程？</th><th>可见性相关</th></tr></thead>
+  <tbody>
+    <tr><td>① 顶点处理</td><td>Vertex Processing / vertex shader</td><td>顶点变换、投影、裁剪</td><td><strong>是</strong></td><td>背面剔除通常在这之后逐面/逐三角形做</td></tr>
+    <tr><td>② 光栅化</td><td>Rasterization</td><td>三角形 → 片元，扫描转换，插值属性</td><td><strong>否（固定）</strong></td><td>画家算法若用，在应用层先排好序再送进来</td></tr>
+    <tr><td>③ 片元处理</td><td>Fragment Processing / fragment shader</td><td>纹理、光照、算颜色</td><td><strong>是</strong></td><td>输出属性供深度测试/混合；早期深度测试可跳过部分片元的着色</td></tr>
+    <tr><td>④ 输出合并</td><td>Output Merging / ROP</td><td>深度测试、模板测试、混合、写帧缓冲</td><td>否（可配置）</td><td>Z-Buffer 深度测试在这里做</td></tr>
+  </tbody>
+</table>
+
+<p><strong>为什么光栅化和输出合并不做成可编程？</strong>这些算法（扫描转换、深度比较）几十年没变，做成固定电路又快又省电；而「顶点怎么摆、片元是什么颜色」因人而异，才需要 shader。现代 GPU 还有几何着色、曲面细分（把粗略的几何细分成更多小三角形，后续曲线曲面课会接触）等更多阶段，这里采用课程的四阶段概念模型。</p>
+
+<h4>帧缓冲其实有三块</h4>
+<table>
+  <thead><tr><th>缓冲</th><th>存什么</th><th>本课用在哪</th></tr></thead>
+  <tbody>
+    <tr><td>颜色缓冲 Color Buffer</td><td>每像素 RGBA</td><td>屏幕上看到的颜色、α 混合的目标</td></tr>
+    <tr><td>深度缓冲 Depth / Z-Buffer</td><td>每像素当前最近深度</td><td>7.7 深度测试</td></tr>
+    <tr><td>模板缓冲 Stencil Buffer</td><td>每像素一个整数标记</td><td>阴影体、轮廓描边等（本课不涉及，知道有这块即可）</td></tr>
+  </tbody>
+</table>
+
+<p><strong>早期深度测试 Early-Z：</strong>片元着色器可能很贵（复杂光照/纹理），但很多片元最终会被深度测试淘汰。现代 GPU 在满足条件时，把深度测试提前到片元着色器<strong>之前</strong>：先用 z 比较，被挡住的片元直接丢弃，连颜色都不算。典型前提是片元着色器不改深度、不调用 <code>discard</code>（丢弃片元的指令）、不做会改变覆盖的 α 操作；否则硬件只能推迟到着色之后。这是优化，不改变最终画面。</p>
+
+<div class="callout key">
+  <span class="tag">把第 7 章放回整条管线</span>
+  <p>顶点（模型 → 世界 → 相机 → clip → NDC → viewport）→ 光栅化成片元（边函数判覆盖、重心坐标插属性）→ <strong>背面剔除（几何阶段砍面）</strong> → <strong>片元深度测试（输出合并，Z-Buffer）</strong> → <strong>透明时排序 + α 混合</strong> → 帧缓冲。画家算法是应用层的另一条不排序/不额外缓冲的替代路线，不是 GPU 固定阶段。</p>
+</div>
+
+<h2>7.14 笔记第 7 章自测原题与逐题答案</h2>
+
+<p>下面把笔记 7.13 的 8 道自测题按原意列出，并给出适合英文卷的答题要点。其余自测在 7.17 的互动题里覆盖。</p>
+
+<table>
+  <thead><tr><th>#</th><th>原题</th><th>答案要点</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>相机在 (0,0,40)，一个面片顶点 (0,0,10)、法向 (0,0,1)，用 c·n 判正面还是背面。</td><td>c=p−eye=(0,0,−30)，c·n=−30&lt;0 → <strong>正面 front-facing</strong>，保留。</td></tr>
+    <tr><td>2</td><td>为什么四个侧面的中心 z<sub>ndc</sub> 完全相同？对画家算法意味着什么？</td><td>四个中心世界 z=0 → 相机 z=−40 → Z=40 → z_ndc=2−60/40=0.5（都是轴向深度 40，欧氏距离≈41.23）。它们<strong>中心深度并列</strong>；排序无依据，谁先谁后任意。本例中都被更近的 Front 最后盖住，所以恰好不影响画面。</td></tr>
+    <tr><td>3</td><td>单面薄片开背面剔除后从背面看不见，是 bug 吗？怎么修？</td><td>不是 bug，是正常行为。修：对该物体关剔除（双面渲染）、补反向背面（双面材质）、按材质开关剔除。</td></tr>
+    <tr><td>4</td><td>Z-Buffer 初值设 −∞ 会怎样？设 +2 为何可行？</td><td>比较式 <code>if (z&lt;zbuf) write</code>，初值 −∞ 时任何合法 z 都不小于它 → 什么也不写。合法 NDC z∈[−1,1]，+2 大于所有可能值，相当于无穷远，第一个片元必过。</td></tr>
+    <tr><td>5</td><td>为什么透视投影后屏幕空间线性的是 1/z 而不是 z？推一遍。</td><td>令 Z=−z<sub>cam</sub>&gt;0，三维参数 t 线性给 Z(t)，屏幕 s=tZ₂/Z(t)；相除相加得 <code>1/Z(t)=(1−s)/Z₁+s/Z₂</code>。故屏幕线性的是 1/Z（Z 反而非线性）。</td></tr>
+    <tr><td>6</td><td>画家与 Z-Buffer 都要「深度」，是同一个量吗？各有什么精度问题？</td><td>不是：画家每面一个代表值（中心 z_ndc / 距离），Z-Buffer 每片元插值一个值。画家主要是<strong>排序失效</strong>（穿插/循环/大面中心不代表）；Z-Buffer 是<strong>深度量化非线性</strong>：远处精度低 → z-fighting。缓解：near 调大、更多位深、reverse-Z/log depth。</td></tr>
+    <tr><td>7</td><td>2S&lt;0 的顺时针三角形，边函数判覆盖会怎样？写死「三个都正」错在哪？</td><td>用正确判据「三个 E 与 2S 同号」什么也不会发生（四个数一起变负）。写死全正 → 内部三个 E 全负 → 所有像素不被覆盖，三角形消失。修正：与 2S 同号 / 除以 2S 得 λ≥0 / 统一绕序。</td></tr>
+    <tr><td>8</td><td>两个半透明面重叠，交换顺序结果变不变？用数字说明，并给正确顺序。</td><td>变。白底 A红 α=.5、B绿 α=.5：先 A 后 B 得 (0.5,0.75,0.25)；先 B 后 A 得 (0.75,0.5,0.25)。正确：back-to-front，先画远的 A，再画近的 B，且都在不透明物体之后。</td></tr>
+  </tbody>
+</table>
+
+<h2>7.15 延伸阅读（来自课件 / 笔记）</h2>
+
+<ul>
+  <li><strong>Low, 2002</strong> — Perspective-Correct Interpolation (NUS 技术报告)：<a href="https://www.comp.nus.edu.sg/~lowkl/publications/lowk_persp_interp_techrep.pdf">lowk_persp_interp_techrep.pdf</a>。读 §2 Interpolating z-values：先证屏幕上线性的是 1/Z，再推属性插值。对应 7.9。</li>
+  <li><strong>Lee, 2024</strong> — Rendering Pipeline (博客综述)：<a href="https://leeyngdo.github.io/blog/computer-graphics/2024-02-29-graphics-pipeline/">graphics-pipeline</a>。Vertex Processing → Rasterization（边函数/Pineda）→ Fragment Processing → Merging Outputs。对应 7.3、7.4、7.13。</li>
+</ul>
+
+<h2>7.16 本课小结</h2>
+
+<ol>
+  <li><strong>为什么需要可见性：</strong>多个面投到同一像素，帧缓冲后写覆盖先写；不处理遮挡就会露出远处的面。</li>
+  <li><strong>看不见的三种原因：</strong>视锥外（裁剪）、背对相机（背面剔除）、被遮挡（消隐）。</li>
+  <li><strong>边函数：</strong>E<sub>ab</sub>(p)=(b−a)×(p−a)；三边 E 与 2S=E<sub>01</sub>(v₂) 同号即覆盖；除以 2S 得重心坐标 λ<sub>0</sub>=E<sub>12</sub>/2S 等；屏幕 y 向下时符号与数学坐标全反。</li>
+  <li><strong>背面剔除：</strong>相机/世界空间 c=p−eye，外法向 n：c·n&gt;0 背对剔除，c·n&lt;0 正面保留；前提是封闭、法向一致朝外、不透明。正交可退化为 n<sub>z</sub>&gt;0 保留。</li>
+  <li><strong>画家算法：</strong>每面一个中心深度，从远到近画；失效于互相穿插、循环遮挡、长条大面；并列/视角变化也不稳定。</li>
+  <li><strong>Z-Buffer：</strong>每像素记当前最近深度；本课 z<sub>ndc</sub>∈[−1,1] 越小越近，初值 2.0；逐片元 O(1) 比较，能处理穿插，不能直接透明。</li>
+  <li><strong>透视校正：</strong>屏幕线性的是 1/Z；属性 a = 插(a/Z) ÷ 插(1/Z)；z<sub>ndc</sub> 是 1/Z 的仿射函数，所以 z<sub>ndc</sub> 可直接屏幕线性插；存距离 Z 要先插 1/Z 再取倒数。</li>
+  <li><strong>α 混合：</strong>c=αc<sub>new</sub>+(1−α)c<sub>old</sub>，不满足交换律；先不透明、再透明从远到近；深度测试可用、深度写入关。</li>
+  <li><strong>深度精度：</strong>z<sub>ndc</sub> 非线性，远处量化粗 → z-fighting；near 别设太小、更多位深、reverse-Z/log depth。</li>
+  <li><strong>GPU 四阶段：</strong>顶点处理（可编程）→ 光栅化（固定）→ 片元处理（可编程）→ 输出合并（固定，含深度测试/混合）；背面剔除在几何阶段，深度测试在输出合并。</li>
+</ol>
+
+<h2>7.17 考点速查表（考场直接写）</h2>
+
+<table>
+  <thead><tr><th>问题</th><th>答题要点</th></tr></thead>
+  <tbody>
+    <tr><td>消隐要解决什么问题？</td><td>多个面投到同一像素时，决定哪个面最终可见（hidden-surface removal）。</td></tr>
+    <tr><td>看不见的三种原因？</td><td>视锥外（裁剪）、背朝相机（背面剔除）、被挡住（遮挡/消隐）。</td></tr>
+    <tr><td>边函数怎么判覆盖？</td><td>E<sub>ab</sub>(p)=(x<sub>b</sub>−x<sub>a</sub>)(y<sub>p</sub>−y<sub>a</sub>)−(y<sub>b</sub>−y<sub>a</sub>)(x<sub>p</sub>−x<sub>a</sub>)；三个 E 与 2S=E<sub>01</sub>(v₂) 同号（含 0）即覆盖。E<sub>01</sub>+E<sub>12</sub>+E<sub>20</sub>=2S。</td></tr>
+    <tr><td>边函数和重心坐标？</td><td>λ₀=E<sub>12</sub>/2S（v₀ 的权重），λ₁=E<sub>20</sub>/2S，λ₂=E<sub>01</sub>/2S；λ 和=1，用于插值。</td></tr>
+    <tr><td>背面剔除判据？</td><td>c=p−eye，外法向 n：c·n&gt;0 背对剔除；等价 n·(eye−p)&gt;0 保留。正交投影可化为 n<sub>z</sub>&gt;0 保留，n<sub>z</sub>&lt;0 剔除。</td></tr>
+    <tr><td>背面剔除前提？</td><td>物体封闭、法向朝外且绕序一致、面不透明。</td></tr>
+    <tr><td>投影后 / NDC 还能用点乘吗？</td><td>不要拿 NDC 位置当眼空间方向。NDC 中相机不在原点；投影后应用投影三角形的有向面积/绕序判朝向，其符号与 y 轴方向、绕序约定有关。</td></tr>
+    <tr><td>画家算法核心？何时失效？</td><td>按深度从远到近绘制，后画盖先画。失效：互相穿插、循环遮挡、长条大面（中心不代表整面）；并列依赖顺序。</td></tr>
+    <tr><td>Z-Buffer 怎么工作？初值？</td><td>同尺寸深度缓冲；新片元 z&lt;depth 才写颜色并更新深度。本课 z_ndc∈[−1,1] 越小越近，清 2.0 为无穷远哨兵；窗口深度 [0,1] 清 1。</td></tr>
+    <tr><td>Z-Buffer 优缺点？</td><td>每片元 O(1) 比较、不需排序、能处理穿插；多一块缓冲，不能直接透明；深度量化会 z-fighting。</td></tr>
+    <tr><td>深度能直接插值吗？</td><td>看存什么：存 z_ndc（或窗口深度）能，它是 1/Z 的仿射函数、屏幕线性；存真实距离 Z 不能，要插 1/Z 再取倒数。颜色/纹理/法向一律透视校正：插 a/Z 与 1/Z 相除。</td></tr>
+    <tr><td>半透明怎么处理？</td><td>排序 + α 混合：c=αc<sub>new</sub>+(1−α)c<sub>old</sub>，不透明先画；透明从远到近，开深度测试、关深度写入；不满足交换律。</td></tr>
+    <tr><td>流水线四阶段？</td><td>顶点处理（可编程）→ 光栅化（固定）→ 片元处理（可编程）→ 输出合并（固定，含深度测试与混合）。</td></tr>
+    <tr><td>各方法在哪个阶段？</td><td>背面剔除在顶点处理之后/几何阶段；画家算法应用层；Z-Buffer 深度测试在输出合并；早期深度测试可提前到片元着色前。</td></tr>
+    <tr><td>为什么 fixed function？</td><td>扫描转换、深度比较等算法稳定，专用电路更快更省电；顶点与颜色计算多样，才需要可编程 shader。</td></tr>
+  </tbody>
+</table>
+
+<h2>7.18 英文课堂 · Vocabulary</h2>
+
+<table class="vocab">
+  <thead><tr><th>English</th><th>中文</th><th>一句话</th></tr></thead>
+  <tbody>
+    <tr><td>hidden-surface removal</td><td>消隐 / 可见面判定</td><td>Determine which surfaces are visible when several project to the same pixel.</td></tr>
+    <tr><td>back-face culling</td><td>背面剔除</td><td>Discard faces whose outward normal points away from the viewer.</td></tr>
+    <tr><td>front-facing / back-facing</td><td>正面 / 背面</td><td>c·n &lt; 0 front-facing; c·n &gt; 0 back-facing (c = p − eye, outward n).</td></tr>
+    <tr><td>outward normal</td><td>朝外法向</td><td>n = (v₁−v₀)×(v₂−v₀) for consistently ordered vertices.</td></tr>
+    <tr><td>edge-on</td><td>侧对（边缘视角）</td><td>c·n = 0; the face projects to a line.</td></tr>
+    <tr><td>painter's algorithm</td><td>画家算法</td><td>Sort primitives by depth and draw far-to-near.</td></tr>
+    <tr><td>interpenetrating polygons</td><td>互相穿插的多边形</td><td>No whole-face depth order exists; painter fails.</td></tr>
+    <tr><td>cyclic overlap</td><td>循环遮挡</td><td>A hides B, B hides C, C hides A — no sort order works.</td></tr>
+    <tr><td>depth / Z-buffer</td><td>深度缓冲 / Z 缓冲</td><td>Per-pixel storage of the nearest depth seen so far.</td></tr>
+    <tr><td>fragment</td><td>片元</td><td>A candidate pixel with interpolated attributes and depth.</td></tr>
+    <tr><td>depth test / depth write</td><td>深度测试 / 深度写入</td><td>Compare fragment z with the buffer; conditionally update color and/or depth.</td></tr>
+    <tr><td>edge function</td><td>边函数</td><td>E<sub>ab</sub>(p)=(b−a)×(p−a); sign tells which side of a directed edge p lies on.</td></tr>
+    <tr><td>signed area</td><td>有向面积</td><td>2S=E<sub>01</sub>(v₂); its sign encodes winding order.</td></tr>
+    <tr><td>winding order</td><td>绕序</td><td>Vertex order around a polygon; determines normal direction and front face.</td></tr>
+    <tr><td>barycentric coordinates</td><td>重心坐标</td><td>λ₀+λ₁+λ₂=1; affine interpolation weights within a triangle.</td></tr>
+    <tr><td>perspective-correct interpolation</td><td>透视校正插值</td><td>Interpolate a/Z and 1/Z linearly in screen space, then divide.</td></tr>
+    <tr><td>screen-space linear</td><td>屏幕空间线性</td><td>Varies affinely with pixel coordinates; 1/Z and z<sub>ndc</sub> are.</td></tr>
+    <tr><td>alpha blending</td><td>α 混合</td><td>c = αc<sub>new</sub> + (1−α)c<sub>old</sub>; order-dependent, non-commutative.</td></tr>
+    <tr><td>back-to-front</td><td>从远到近</td><td>Correct drawing order for transparency (painter-like).</td></tr>
+    <tr><td>z-fighting</td><td>深度冲突</td><td>Two surfaces quantize to the same depth and flicker.</td></tr>
+    <tr><td>early-Z / early depth test</td><td>早期深度测试</td><td>Depth test before fragment shading when shader cannot change visibility.</td></tr>
+    <tr><td>output merging</td><td>输出合并</td><td>Final fixed-function stage: depth/stencil test, blending, framebuffer write.</td></tr>
+  </tbody>
+</table>
+
+<h2>7.19 自测 · 18 题（点选项即判）</h2>
+
+<p>先自己做，再点选项。每题四个选项、一个正确；解析会给出公式和常见陷阱。</p>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q1</span> 相机 eye=(0,0,40)，一个面片顶点 p=(0,0,10)、外法向 n=(0,0,1)。用 c=p−eye 点乘 n，结论是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">c·n=+30，正面，保留</button>
+    <button class="opt" data-correct="1">c·n=−30，正面，保留</button>
+    <button class="opt" data-correct="0">c·n=+30，背面，剔除</button>
+    <button class="opt" data-correct="0">c·n=−30，背面，剔除</button>
+  
+</div>
+  <div class="fb">c=(0,0,10)−(0,0,40)=(0,0,−30)，点 (0,0,1) 得 <strong>−30&lt;0</strong>：法向与 c 反向，面朝相机，是正面，保留。课件接口判断剔除用 <code>if (c·n &gt; 0) continue;</code>，−30 不大于 0，所以不跳过。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q2</span> 还是本例 P=(10,10,10)，64×64 屏幕。x_ndc=y_ndc=1/3。它的屏幕连续坐标与像素索引是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">(42.67, 21.33)，像素 (43,22)</button>
+    <button class="opt" data-correct="1">(42.67, 21.33)，像素 (42,21)</button>
+    <button class="opt" data-correct="0">(21.33, 42.67)，像素 (42,21)</button>
+    <button class="opt" data-correct="0">(21.33, 42.67)，像素 (21,42)</button>
+  
+</div>
+  <div class="fb">x_screen=(x_ndc+1)·32=42.67；y_screen=(1−y_ndc)·32=21.33（y 翻向下）。像素索引是 floor：<strong>(42,21)</strong>，不是四舍五入或从 1 数。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q3</span> 对屏幕空间三角形 v₀,v₁,v₂，三个边函数 E₀₁,E₁₂,E₂₀ 与参照数 2S 的关系是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">E₀₁+E₁₂+E₂₀=2S 对所有 p，且三数与 2S 同号即覆盖</button>
+    <button class="opt" data-correct="0">E₀₁+E₁₂+E₂₀=0 对所有 p</button>
+    <button class="opt" data-correct="0">E₀₁+E₁₂+E₂₀=1 对所有 p</button>
+    <button class="opt" data-correct="0">E₀₁+E₁₂+E₂₀=|2S|，且三个都正才算覆盖</button>
+  
+</div>
+  <div class="fb">这是重心坐标的归一性：三个边函数之和恒等于 2S=E₀₁(v₂)。符号用「与 2S 同号」，因为绕序反了四个数一起变号，不能写死全正。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q4</span> 用边函数算屏幕重心坐标，顶点 v₀ 对应的权重 λ₀ 是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">E₀₁(p)/S</button>
+    <button class="opt" data-correct="1">E₁₂(p)/2S（v₀ 的对边 v₁v₂ 的边函数）</button>
+    <button class="opt" data-correct="0">E₂₀(p)/2S</button>
+    <button class="opt" data-correct="0">E₀₁(p)/2S</button>
+  
+</div>
+  <div class="fb">λ₀=E₁₂/2S，λ₁=E₂₀/2S，λ₂=E₀₁/2S。在 v₀ 处 E₁₂(v₀)=2S，E₀₁=E₂₀=0 → λ=(1,0,0)。下标错开是后面深度插值最常见的 bug 源。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q5</span> 下列哪一项<strong>不是</strong>「一个面看不见」的三种基本原因之一？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">面的颜色与背景相同</button>
+    <button class="opt" data-correct="0">被更近的物体遮挡（消隐）</button>
+    <button class="opt" data-correct="0">在视锥外（被裁剪）</button>
+    <button class="opt" data-correct="0">背对相机（背面剔除）</button>
+  
+</div>
+  <div class="fb">课程总结的三种几何/位置原因：视锥外（裁剪）、背对相机（背面剔除）、被遮挡（消隐）。颜色相同是外观问题，不是几何遮挡。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q6</span> 下面哪个条件组合是背面剔除成立的前提？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">物体封闭；法向朝里；面半透明</button>
+    <button class="opt" data-correct="0">物体必须有深度缓冲才能做背面剔除</button>
+    <button class="opt" data-correct="0">任何物体都行，不需要法向信息</button>
+    <button class="opt" data-correct="1">物体封闭；法向朝外且绕序一致；面不透明</button>
+  
+</div>
+  <div class="fb">封闭（背面被另一侧挡住）+ 朝外一致法向（否则误判）+ 不透明（透明能看穿背面）。不满足时可双面渲染/补反面/关剔除。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q7</span> 为什么本课正视时四个侧面的面中心 z_ndc 会并列 0.500，而背面 z_ndc=0.800、前面 0.000？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">因为四个侧面的面积完全相同</button>
+    <button class="opt" data-correct="0">因为它们的顶点 z_ndc 平均值都是 0.5</button>
+    <button class="opt" data-correct="1">因为四个面中心的相机空间 z_cam 都是 −40（轴向深度 40）；z_ndc=2−60/40=0.5</button>
+    <button class="opt" data-correct="0">因为它们到相机的欧氏距离都是 40</button>
+  
+</div>
+  <div class="fb">四个面中心在世界 z=0 平面上，眼睛在 z=40，z_cam=0−40=−40，Z=40，z_ndc=2−60/40=0.5。它们的欧氏距离是 √(10²+40²)≈41.23，不是 40；顶点 z_ndc 平均是 0.4，不是中心投影的 0.5。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q8</span> 一个单面薄片从背后看，开了背面剔除后整个消失。最准确的说法是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">必须把屏幕清成黑色，背面就会被自动补画</button>
+    <button class="opt" data-correct="0">这是 bug，说明点乘公式写错了</button>
+    <button class="opt" data-correct="1">这是剔除正常行为；可对该物体关剔除/双面渲染、补一层反向面，或按材质开关剔除</button>
+    <button class="opt" data-correct="0">应把法向反过来朝里，这样就永远看得见</button>
+  
+</div>
+  <div class="fb">薄片只有一层、法向只朝一侧；从背后看它确实是 back-facing，所以被剔除。正常行为不是 bug；修法是对该物体双面渲染、补背面，或只对封闭物体启用剔除。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q9</span> Z-Buffer 初始清成 −∞，而写入条件为 <code>if (z &lt; zbuf[i])</code>，会发生什么？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">所有合法 z（−1…1）都不小于 −∞，条件永远不成立，什么都画不出来</button>
+    <button class="opt" data-correct="0">所有片元都写入，最后画的最远者留下</button>
+    <button class="opt" data-correct="0">和清成 +2 完全等价</button>
+    <button class="opt" data-correct="0">只有 z=−1 的远平面片元写入</button>
+  
+</div>
+  <div class="fb">−∞ 比任何合法深度都小，而我们要 z 更小才写。初值必须是一个「比所有合法深度更大」的哨兵（如 +2），第一个片元才能通过。这等价于「无穷远」。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q10</span> 下列关于 Z-Buffer 的说法，哪一项正确？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">它和画家算法都需要每面一个深度值，不需要额外内存</button>
+    <button class="opt" data-correct="0">它只能处理凸多边形，遇到穿插的面会失效</button>
+    <button class="opt" data-correct="0">必须先按面深度排序，否则结果会错</button>
+    <button class="opt" data-correct="1">每片元 O(1) 深度比较、不需排序；能处理穿插，但多一块 W×H 缓冲，且不能直接处理透明</button>
+  
+</div>
+  <div class="fb">Z-Buffer 逐像素比，对穿插/循环遮挡天然有效；需要 W×H 的深度缓冲；只保留最近片元，透明层会被丢掉，需另做排序混合/OIT。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q11</span> 透视投影下，沿一条三维线段随屏幕位置 s 线性变化的是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">轴向深度 Z</button>
+    <button class="opt" data-correct="0">三维参数 t 本身</button>
+    <button class="opt" data-correct="0">Z²</button>
+    <button class="opt" data-correct="1">1/Z（Z 为轴向深度）</button>
+  
+</div>
+  <div class="fb">由 s=tZ₂/Z(t) 与 1−s=(1−t)Z₁/Z(t) 相加得 1/Z(t)=(1−s)/Z₁+s/Z₂：线性的是 1/Z，不是 Z（Z 也不线性于 t 的屏幕变化）。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q12</span> 线段 Z₁=1、Z₂=4，属性 a₁=0、a₂=1。屏幕中点 s=0.5 处的<strong>正确</strong>透视图属性值是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">0.8</button>
+    <button class="opt" data-correct="1">0.2</button>
+    <button class="opt" data-correct="0">0.125</button>
+    <button class="opt" data-correct="0">0.5</button>
+  
+</div>
+  <div class="fb">1/Z=0.5·1+0.5·0.25=0.625；a/Z=0.5·0/1+0.5·1/4=0.125；a=0.125/0.625=0.2。也可验证 t=sZ/Z₂=0.5×1.6/4=0.2。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q13</span> 关于深度缓冲里插值 z_ndc，正确的是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">存 z_ndc 或存 Z 都不能线性插，必须每个像素反投影求交</button>
+    <button class="opt" data-correct="0">z_ndc 和颜色一样，必须用 a/Z 与 1/Z 相除校正</button>
+    <button class="opt" data-correct="1">z_ndc 是 1/Z 的仿射函数，屏幕线性，可直接插；若缓冲存真实距离 Z 则要先插 1/Z 再取倒数</button>
+    <button class="opt" data-correct="0">z_ndc 在屏幕上与 Z 成正比，所以可以直接插 z_ndc</button>
+  
+</div>
+  <div class="fb">z_ndc=2−60/Z（一般 =−A+B/Z）是 1/Z 的一次函数，而 1/Z 屏幕线性，故 z_ndc 屏幕线性，直接插精确。真实距离 Z 不屏幕线性，要插 1/Z 后倒数。注意它也不是与 1/Z 成正比，是仿射。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q14</span> 两个半透明面 A(远，红)、B(近，绿)，α=.5，白背景。先 A 后 B 与先 B 后 A 的最终颜色分别是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">两者都是 (0.5,0.5,0.5)，混合可交换</button>
+    <button class="opt" data-correct="1">(0.5,0.75,0.25) 和 (0.75,0.5,0.25)，两者不同；正确的是先 A(远) 后 B(近)</button>
+    <button class="opt" data-correct="0">两者都是 (0.5,0.75,0.25)，与顺序无关</button>
+    <button class="opt" data-correct="0">(0.75,0.5,0.25) 和 (0.5,0.75,0.25)，两者不同</button>
+  
+</div>
+  <div class="fb">先 A：A 盖白得 (1,.5,.5)，B 盖上得 (.5,.75,.25)。先 B：B 盖白得 (.5,1,.5)，A 盖上得 (.75,.5,.25)。α 混合不交换；正确顺序是 back-to-front：远层 A 先、近层 B 后，并且都在不透明物体之后。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q15</span> 在实际渲染里同时有透明和深度缓冲时，最标准的做法是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">把所有面（含透明）乱序画，只要开深度测试就行</button>
+    <button class="opt" data-correct="0">对透明面用严格 z&lt; 测试并写深度，近的透面会自然挡住远的</button>
+    <button class="opt" data-correct="0">关掉所有深度测试，然后随便画透明面</button>
+    <button class="opt" data-correct="1">不透明 pass 开测试与写入；透明按远到近排序，开混合、开（只测不写的）深度测试、关深度写入</button>
+  
+</div>
+  <div class="fb">透明层需要叠加而不是只留最近，所以透明 pass 不能写深度（否则远的透明层后续被挡掉），但要保留深度测试挡住不透明物体后面的透明片元；同时必须从远到近排序。纯 z&lt; 并写深度会让近透明层挡掉远透明层，只剩一层，错。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q16</span> 哪个阶段做深度测试（Z-Buffer），哪个阶段做背面剔除？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">深度测试在输出合并；背面剔除在顶点处理之后（几何阶段）</button>
+    <button class="opt" data-correct="0">两者都在顶点处理</button>
+    <button class="opt" data-correct="0">深度测试在光栅化，背面剔除在输出合并</button>
+    <button class="opt" data-correct="0">两者都在片元着色器里由程序员手写</button>
+  
+</div>
+  <div class="fb">四阶段：顶点处理（可编程，之后背面剔除）→ 光栅化（固定）→ 片元处理（可编程，颜色）→ 输出合并（深度/模板测试、混合、写帧缓冲）。画家算法若用则在应用层先排序。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q17</span> 关于近裁剪面和深度精度，哪项正确？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">near 越接近 0 越好，深度精度全场景更高</button>
+    <button class="opt" data-correct="1">z_ndc 对 Z 非线性，透视投影把更多精度花在近处；near 太小会让远处量化粗，易 z-fighting</button>
+    <button class="opt" data-correct="0">z_ndc 线性于 Z，所有距离精度一样</button>
+    <button class="opt" data-correct="0">z-fighting 只由画家算法造成，Z-Buffer 不会有</button>
+  
+</div>
+  <div class="fb">z_ndc=2−60/Z（对 Z 非线性），远处 dz_ndc/dZ 小，固定位宽下远处深度分辨率低；共面/接近的表面可能量化到同一深度，引起闪烁。把 n 调到场景允许的最大、增加位深、reverse-Z/log depth 可缓解。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q18</span> 正交投影且相机朝 −z 时，背面剔除可退化为？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">必须计算到视点的欧氏距离并除以它</button>
+    <button class="opt" data-correct="0">只看外法向 n_z&gt;0 就剔除</button>
+    <button class="opt" data-correct="1">n_z&gt;0 保留（法向朝 +z 朝相机），n_z&lt;0 剔除，n_z=0 侧对</button>
+    <button class="opt" data-correct="0">只看 n_x 符号</button>
+  
+</div>
+  <div class="fb">正交所有视线方向相同 d=(0,0,−1)（相机→场景），c·n=d·n=−n_z；正面需要 c·n&lt;0 ⇒ n_z&gt;0 保留。透视下每个点的方向不同，不能只看 n_z。注意 y-up/坐标约定仍要一致。</div>
+</div>
+
+<a class="next-card" href="0008-lighting.html">
+  <span class="label">下一课 · 第 8 课</span>
+  <strong>光照与着色：一个点看起来有多亮</strong>
+  <p style="margin:8px 0 0;color:var(--ink-2);font-size:15px">四种光源、环境/漫反射/镜面反射、Phong 与 Blinn-Phong、flat / Gouraud / Phong 三种明暗处理，以及为什么插值必须透视校正。</p>
+</a>
+
+<p class="footer-note">有任何一点没落地——比如「为什么 z_ndc 直接插对、Z 不行」「透明为什么不能不排序」——直接在对话里问我。下一课见。</p>
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/matrix.js"></script>
+<script src="../assets/visibility-demo.js"></script>
+</body>
+</html>

@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第 2 课 · 建模变换：把模型放进世界</title>
+<link rel="stylesheet" href="../assets/teach.css">
+</head>
+<body>
+
+<nav class="course-nav">
+  <a href="../index.html">课程主页</a>
+  <a href="0001-introduction.html">上一课</a>
+  <a href="0003-viewing.html">下一课</a>
+  <a href="../reference/glossary.html">术语表</a>
+</nav>
+
+<p class="eyebrow">第 2 课 · 管线第 ① 站 · Modeling Transformation</p>
+<h1>建模变换：把模型放进世界</h1>
+<p class="subtitle">本课含笔记第 4 章（二维图形表示与几何变换）与第 6 章上半（三维基本变换、Rodrigues、复合顺序）的全部内容。读完这一页，不需要再翻 PPT 或笔记。</p>
+
+<div class="callout motivation">
+  <span class="tag">Motivation · 这一站在做什么</span>
+  <p>一个顶点出生时，坐标是相对「它自己」写的：房子的门在 (0.4, 0.1)，桌子在 (0, 0)。但屏幕上要画的是「门在房间的哪个位置」。<strong>模型坐标 → 世界坐标</strong>这一步，就是把每个物体从自己的坐标系搬到同一个世界坐标系里。GPU 管线的第一站就是它。</p>
+</div>
+
+<h2>2.1 先解决「存」：二维图形怎么表示</h2>
+
+<p>屏幕上的一条线，程序里到底存成什么？存法不同，能用的算法就完全不同。同一个形状有三种「配方」：</p>
+
+<table>
+  <thead><tr><th>表示法</th><th>怎么写</th><th>好处</th><th>麻烦</th><th>本课用在哪</th></tr></thead>
+  <tbody>
+    <tr><td>显式 Explicit</td><td><code>y = kx + b</code></td><td>给 x 立刻得 y，最快</td><td>竖直线写不出来（斜率无穷大）</td><td>套公式画线</td></tr>
+    <tr><td>隐式 Implicit</td><td><code>F(x,y) = 0</code>，如 <code>F = y − kx − b</code></td><td>代入看正负就知道点在里/外、上/下</td><td>想求曲线上的点要解方程</td><td>中点画线、中点画圆</td></tr>
+    <tr><td>参数 Parametric</td><td><code>(x(t), y(t))</code>，<code>t ∈ [0,1]</code></td><td>一个循环逐点采样；求交只解一维方程</td><td>判断内外不方便</td><td>裁剪、Bézier 曲线</td></tr>
+  </tbody>
+</table>
+
+<div class="callout key">
+  <span class="tag">一句话记法</span>
+  <p><strong>要判断，用隐式；要走路，用参数；要算 y，用显式。</strong></p>
+</div>
+
+<p>举个最熟的例子：直线 AB，A(0,0)、B(4,2)。</p>
+
+<ul>
+  <li><strong>显式</strong>：<code>y = 0.5x</code>。给 x = 3 得 y = 1.5，快。</li>
+  <li><strong>隐式</strong>：<code>F(x,y) = x − 2y</code>。代 (3,1) 得 1 &gt; 0，代 (3,2) 得 −1 &lt; 0——不用画图就知道谁在线上方。</li>
+  <li><strong>参数</strong>：<code>P(t) = (4t, 2t)</code>。t=0 是 A，t=1 是 B，t=0.5 是中点 (2,1)。t 超出 [0,1] 就是延长线上的点——这条在裁剪里天天用。</li>
+</ul>
+
+<h3>多边形怎么存：顶点表</h3>
+
+<p>多边形在程序里不存「边界方程」，只存一串顶点 + 顶点顺序：</p>
+
+<div class="formula"><pre class="mat">P0(3,4)  P1(2,10)  P2(5,7)  P3(12,11)  P4(15,5)  P5(12,2)  P6(7,2)</pre></div>
+
+<p>顺序决定了哪两点连成边：<code>P0P1、P1P2、……、P6P0</code>（最后一条是闭合边）。扫描线填充的全部算法都是在这个顶点表上做的。</p>
+
+<p><strong>凸 vs 凹</strong>：凸多边形（convex）里任取两点，连线段都在内部；凹多边形（concave）不是。为什么关心——凹多边形一条扫描线可能穿过 4 个、6 个交点，配对规则要更小心；多边形裁剪（第 5 课）遇到凹多边形还会把分离的两块错误连起来。</p>
+
+<h3>为什么曲线偏爱参数形式</h3>
+
+<p>写圆最能说明问题：</p>
+
+<ul>
+  <li><strong>显式</strong>：要拆成 <code>y = ±√(R²−x²)</code> 两段，还写不出竖直切线；</li>
+  <li><strong>隐式</strong>：<code>x² + y² = R²</code> 判断内外很方便，但想「沿着圆走一圈」就得解方程；</li>
+  <li><strong>参数</strong>：<code>x = R·cos t, y = R·sin t</code>，让 t 从 0 走到 2π 就自动走完一圈——没有开方、没有分段、没有奇点。</li>
+</ul>
+
+<p>参数曲线里最常用的是 <strong>Bézier 曲线</strong>，它就是「三个点的加权平均」：</p>
+
+<div class="formula"><pre class="mat">B(t) = (1−t)²·P0 + 2t(1−t)·P1 + t²·P2 ,   0 ≤ t ≤ 1</pre></div>
+
+<p>三个权重加起来恒等于 1（<code>(1−t)² + 2t(1−t) + t² = 1</code>），所以曲线永远落在三个控制点围成的三角形里，不会跑飞。t=0 时只有 P0 有权重，t=1 时只有 P2——曲线一定过首尾两个控制点，中间那个只是「拉」着曲线拐弯。</p>
+
+<p>取 <code>P0(0,0)、P1(1,2)、P2(3,0)</code>，按 t = 0, 0.25, 0.5, 0.75, 1 采样：</p>
+
+<div class="formula"><pre class="mat">t=0.00 → (0.0000, 0.0000)
+t=0.25 → (0.5625, 0.7500)
+t=0.50 → (1.2500, 1.0000)
+t=0.75 → (2.0625, 0.7500)
+t=1.00 → (3.0000, 0.0000)</pre></div>
+
+<p>手算核对 t = 0.5：权重 a = 0.25、b = 0.5、c = 0.25，于是 <code>x = 0.25×0 + 0.5×1 + 0.25×3 = 1.25</code>，<code>y = 0.25×0 + 0.5×2 + 0.25×0 = 1</code>。</p>
+
+<p>注意曲线<strong>没有过 P1(1,2)</strong>——最高只到 y = 1。这就是「中间控制点只拉不穿」的意思。</p>
+
+<table>
+  <thead><tr><th>要做的事</th><th>该用哪种表示</th><th>为什么</th></tr></thead>
+  <tbody>
+    <tr><td>判断点在图形内还是外</td><td>隐式</td><td>代进去只看正负号</td></tr>
+    <tr><td>求线段与边界的交点</td><td>参数</td><td>一维方程，解出 t 再判 0 ≤ t ≤ 1</td></tr>
+    <tr><td>逐像素把内部涂满</td><td>顶点表 + 边表</td><td>需要知道「每条边在哪些扫描线上有效」</td></tr>
+    <tr><td>让物体沿曲线运动</td><td>参数</td><td>t 就是「进度条」</td></tr>
+  </tbody>
+</table>
+
+<h2>2.2 坐标系与向量复习</h2>
+
+<table>
+  <thead><tr><th>概念</th><th>要点</th></tr></thead>
+  <tbody>
+    <tr><td>笛卡尔坐标</td><td>(x,y) 二维；(x,y,z) 三维</td></tr>
+    <tr><td>右手系</td><td>食指 x、中指 y、拇指 z；z 指向观察者</td></tr>
+    <tr><td>左手系</td><td>z 指向屏幕里；DirectX 常用</td></tr>
+    <tr><td>球坐标</td><td>(r, θ, φ)：半径 + 两个角</td></tr>
+    <tr><td>柱坐标</td><td>(r, θ, h)：半径 + 角 + 高</td></tr>
+    <tr><td>点积</td><td><code>v1 · v2</code> 结果是一个数，用来算夹角、投影</td></tr>
+    <tr><td>叉积</td><td><code>v1 × v2</code> 结果是一个向量，垂直于两者，用来求法向</td></tr>
+  </tbody>
+</table>
+
+<div class="callout pitfall">
+  <span class="tag">全课最容易错的地方：行列向量约定</span>
+  <p><strong>列向量约定</strong>（本课一律采用）：点写成竖着的 <code>[x, y, 1]ᵀ</code>，矩阵在左边 <code>P′ = M · P</code>，<strong>后做的变换写在左边</strong>（<code>M = M2·M1</code> 表示先 M1 后 M2）。</p>
+  <p><strong>行向量约定</strong>：点写成横着的 <code>[x y 1]</code>，矩阵在右边 <code>P′ = P · M</code>，后做的变换写在右边。</p>
+  <p>考试如果写「采用列向量约定」，就按第一条。两种约定下矩阵的转置关系、平移量所在的行列都会不同，混用必错。</p>
+</div>
+
+<h2>2.3 齐次坐标：多存一个数</h2>
+
+<h3>为什么需要它</h3>
+
+<p>二维里，平移是<strong>加法</strong>，旋转是<strong>乘法</strong>：</p>
+
+<div class="formula"><pre class="mat">平移：  x′ = x + tx      y′ = y + ty
+
+旋转：  x′ = cosθ·x − sinθ·y      y′ = sinθ·x + cosθ·y</pre></div>
+
+<p>两种运算无法合并。想把「先旋转再平移」写成一个式子，就必须把加法也变成乘法。</p>
+
+<h3>怎么做到</h3>
+
+<p>给点加一个分量 <code>w</code>，二维点 (x,y) 写成 (X,Y,W)，规定 <code>x = X/W</code>、<code>y = Y/W</code>。通常取 <code>W = 1</code>。于是：</p>
+
+<div class="formula"><pre class="mat">x′ = 1·x + 0·y + tx·1 = x + tx
+y′ = 0·x + 1·y + ty·1 = y + ty
+w′ = 0·x + 0·y + 1·1  = 1</pre></div>
+
+<p>平移变成了矩阵乘法。</p>
+
+<div class="callout exam">
+  <span class="tag">课件原题（slide 10）</span>
+  <p><strong>Which of the following homogeneous points represents the same inhomogeneous point as [2, 3, 1]?</strong></p>
+  <p>A. [4, 6, 2]　B. [4, 6, 1]　C. [4, 6, 0]　D. [2, 3, 0]</p>
+  <p><strong>答案 A。</strong>判断依据是同除 W：<code>[4,6,2] ÷ 2 = (2,3)</code>，与 <code>[2,3,1] ÷ 1</code> 相同。C、D 的 W = 0 表示无穷远点（方向，不是位置）。</p>
+</div>
+
+<div class="callout key">
+  <span class="tag">W = 0 不是「除以零的错误」，而是有意义的</span>
+  <p>W = 0 表示「无穷远点」，几何上就是<strong>方向向量</strong>。平移对方向没有影响（向量不该被平移），所以方向向量的 W 必须是 0——这一条在第 8 课算法向时会用到。</p>
+  <p>「齐次」这个名字的来历：同一个点的表示不唯一。(2,3,1)、(4,6,2)、(6,9,3) 都表示同一个点，它们「同次」（成比例）。所有表示构成一条过原点的直线，我们只取 W = 1 的那一个。</p>
+</div>
+
+<h2>2.4 四种基本变换</h2>
+
+<p>统一写成 3×3 矩阵（齐次坐标，列向量约定）。</p>
+
+<h3>平移 Translation</h3>
+
+<div class="matrow" data-label="T(tx,ty) =" data-matrix="1 0 tx; 0 1 ty; 0 0 1"></div>
+
+<p>几何意义：整体挪动，形状不变。游戏里角色走路就是每帧改 <code>tx, ty</code>。</p>
+
+<h3>旋转 Rotation（绕原点）</h3>
+
+<div class="matrow" data-label="R(θ) =" data-matrix="cosθ -sinθ 0; sinθ cosθ 0; 0 0 1"></div>
+
+<p><strong>推导（考过就写这三行）</strong>：设点 P 的极坐标是 (r, α)，即 <code>x = r·cosα</code>、<code>y = r·sinα</code>。转 θ 后极角变成 α+θ：</p>
+
+<div class="formula"><pre class="mat">x′ = r·cos(α+θ) = r·cosα·cosθ − r·sinα·sinθ = x·cosθ − y·sinθ
+y′ = r·sin(α+θ) = r·sinα·cosθ + r·cosα·sinθ = x·sinθ + y·cosθ</pre></div>
+
+<p>约定：<strong>θ &gt; 0 为逆时针</strong>（右手系、数学坐标下）。</p>
+
+<div class="callout pitfall">
+  <span class="tag">屏幕坐标下「逆时针」看着像顺时针</span>
+  <p>屏幕 y 轴向下，同一个矩阵在屏幕上看起来是<strong>顺时针</strong>转。写游戏代码时要么把 y 翻转，要么把 θ 取反。</p>
+</div>
+
+<h3>缩放 Scaling</h3>
+
+<div class="matrow" data-label="S(sx,sy) =" data-matrix="sx 0 0; 0 sy 0; 0 0 1"></div>
+
+<ul>
+  <li><code>sx = sy</code>：等比缩放（uniform），形状不变；</li>
+  <li><code>sx ≠ sy</code>：非等比缩放，圆会变椭圆；</li>
+  <li>缩放<strong>以原点为中心</strong>：离原点越远，移动越多。</li>
+</ul>
+
+<h3>错切 Shearing</h3>
+
+<div class="matrow" data-label="Shx(shx) =" data-matrix="1 shx 0; 0 1 0; 0 0 1"></div>
+
+<div class="matrow" data-label="Shy(shy) =" data-matrix="1 0 0; shy 1 0; 0 0 1"></div>
+
+<p>几何意义：沿某一轴「推」，y 越大的点被推得越远，所以竖直的线会变成斜线，水平的线不动。课件称 "stretching the object with respect to an axis"。</p>
+
+<h2>2.5 逆矩阵：怎么变回去</h2>
+
+<table>
+  <thead><tr><th>变换</th><th>逆变换</th><th>为什么</th></tr></thead>
+  <tbody>
+    <tr><td>平移 T(tx,ty)</td><td>T(−tx,−ty)</td><td>反着挪回去</td></tr>
+    <tr><td>缩放 S(sx,sy)</td><td>S(1/sx, 1/sy)</td><td>除以原来的倍数</td></tr>
+    <tr><td>旋转 R(θ)</td><td>R(−θ)</td><td>反向转同样角度</td></tr>
+  </tbody>
+</table>
+
+<div class="callout key">
+  <span class="tag">复合变换的逆：方向也要反过来</span>
+  <p><code>(A·B)⁻¹ = B⁻¹ · A⁻¹</code></p>
+  <p>「先 A 后 B」，逆过来就是「先撤销 B，再撤销 A」。<strong>顺序搞反是最常见的错误。</strong></p>
+</div>
+
+<h2>2.6 复合变换与顺序</h2>
+
+<p>矩阵连乘：<code>P2 = M1·P1</code>，<code>P3 = M2·P2 = M2·M1·P1</code> ⇒ <code>M = M2·M1</code>。</p>
+
+<div class="callout key">
+  <span class="tag">顺序法则（背这一句）</span>
+  <p>列向量约定下：<strong>后做的变换乘在左边</strong>。<code>M = M2·M1</code> 表示「先做 M1，再做 M2」。<strong>读矩阵乘积从右往左。</strong></p>
+</div>
+
+<h3>绕任意点 P0 旋转</h3>
+
+<p>想绕 <code>P0(x0, y0)</code> 转 θ，而 <code>R(θ)</code> 只会绕原点转。做法是「搬到标准位置 → 变换 → 搬回去」：</p>
+
+<div class="formula"><pre class="mat">M = T(x0, y0) · R(θ) · T(−x0, −y0)</pre></div>
+
+<p>三步：① 平移到原点 ② 绕原点转 ③ 平移回去。绕任意点缩放同理：<code>T(P0)·S(sx,sy)·T(−P0)</code>。</p>
+
+<h3>绕任意轴错切（五步）</h3>
+
+<table>
+  <thead><tr><th>步</th><th>做什么</th><th>矩阵</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>平移，让任意轴过原点</td><td>T(−x0, −y0)</td></tr>
+    <tr><td>2</td><td>旋转，让轴与坐标轴对齐</td><td>R(−α)</td></tr>
+    <tr><td>3</td><td>沿该坐标轴方向错切</td><td>Shx(sh)</td></tr>
+    <tr><td>4</td><td>反方向转回</td><td>R(α)</td></tr>
+    <tr><td>5</td><td>反方向平移回去</td><td>T(x0, y0)</td></tr>
+  </tbody>
+</table>
+
+<div class="formula"><pre class="mat">M = T(x0, y0) · R(α) · Shx(sh) · R(−α) · T(−x0, −y0)</pre></div>
+
+<p>实测（轴与 x 轴成 30°、<code>shx = 0.5</code>）：</p>
+
+<div class="formula"><pre class="mat">Sh(axis30) = [ 0.783   0.375   0.000 ]
+             [-0.125   1.217   0.000 ]
+             [ 0.000   0.000   1.000 ]
+
+(1,0) 变换后  = (0.783, -0.125)
+轴上的点 (0.866, 0.500) 变换后仍在轴上（不动）</pre></div>
+
+<h3>任意矩阵都能拆成「旋转+缩放+旋转」</h3>
+
+<p>课件给的是 <strong>SVD</strong>（Singular Value Decomposition，奇异值分解）：</p>
+
+<div class="formula"><pre class="mat">M = U · S · Vᵀ</pre></div>
+
+<p>其中 U、V 是正交矩阵（orthogonal，即旋转），S 是对角矩阵（diagonal，即缩放）。错切也可以拆成 <code>Sh = R2·S·R1</code>。</p>
+
+<p><strong>为什么要拆？</strong>它说明「任何线性变换 = 先转一下、再按坐标轴拉伸、再转回来」。这解释了为什么错切会把正方形变成平行四边形却保持面积（S 的行列式为 1）。工程上还用于动画插值：直接插矩阵会「变形发虚」，拆成旋转与缩放分别插值才自然。</p>
+
+<h2>2.7 哪些变换可以交换顺序</h2>
+
+<div class="callout key">
+  <span class="tag">四类可交换的情况（课件原话，背下来）</span>
+  <ol>
+    <li>两次平移；</li>
+    <li>两次旋转（同绕原点）；</li>
+    <li>两次缩放；</li>
+    <li>两次关于同一轴的错切。</li>
+  </ol>
+  <p>一般情形（如「平移+缩放」「旋转+缩放」）<strong>不可交换</strong>。</p>
+</div>
+
+<h3>Challenge 1：缩放与平移能换顺序吗</h3>
+
+<p>给定 <code>A(1,1)</code>、<code>C(2,2)</code>，<code>S(2,1)</code> 是 x 放大 2 倍、y 不变；<code>T(3,0)</code> 是 x 方向平移 3。</p>
+
+<p><strong>（1）先 S 后 T：</strong><code>M = T·S</code></p>
+
+<div class="matrow">
+  <span class="matlabel">T·S =</span>
+  <span class="matrix"><pre>1 0 3
+0 1 0
+0 0 1</pre></span>
+  <span class="matlabel">·</span>
+  <span class="matrix"><pre>2 0 0
+0 1 0
+0 0 1</pre></span>
+  <span class="matlabel">=</span>
+  <span class="matrix"><pre>2 0 3
+0 1 0
+0 0 1</pre></span>
+</div>
+
+<p><code>A′ = (2·1 + 3, 1) = (5, 1)</code>，<code>C′ = (2·2 + 3, 2) = (7, 2)</code></p>
+
+<p><strong>（2）先 T 后 S：</strong><code>M = S·T</code></p>
+
+<div class="matrow" data-label="S·T =" data-matrix="2 0 6; 0 1 0; 0 0 1"></div>
+
+<p><code>A″ = (2(1+3), 1) = (8, 1)</code>，<code>C″ = (2(2+3), 2) = (10, 2)</code></p>
+
+<p><strong>结论：不相等。</strong>原因很直观：<strong>先平移再缩放时，平移量也被缩放了</strong>（tx 从 3 变成 6）；先缩放再平移则不会。</p>
+
+<h3>Challenge 2：局部旋转 + 整体旋转</h3>
+
+<p>初始 <code>A(0,0)、B(0,−1)、C(0,−2)</code>，三点共线。操作：① 局部旋转：线段 BC 绕 B 转 α，AB 不动；② 整体旋转：把 AB、BC 视为刚体，绕原点转 β。</p>
+
+<p><strong>（1）整体旋转的矩阵</strong>：就是 <code>R(β)</code>（绕原点，整块刚体一起转）。</p>
+
+<p><strong>（2）BC 段上任意点的总变换：</strong></p>
+
+<div class="formula"><pre class="mat">M_BC = R(β) · T(0,−1) · R(α) · T(0,1)</pre></div>
+
+<p>右往左读：<strong>先把 B 搬到原点 → 局部转 → 搬回 → 整体转</strong>，与题目顺序一致。</p>
+
+<p>验算（α = 90°、β = 0°）：C(0,−2) 绕 B(0,−1) 转 90° 后应为 (1,−1)：</p>
+
+<div class="matrow">
+  <span class="matlabel">T(0,−1)·R(90°)·T(0,1) =</span>
+  <span class="matrix"><pre>0 -1 -1
+1  0 -1
+0  0  1</pre></span>
+</div>
+
+<p><code>C ↦ (0·0 + (−1)(−2) − 1, 1·0 + 0·(−2) − 1) = (1, −1)</code> ✓。A 仍是 (0,0)（AB 不参与局部旋转）。</p>
+
+<h2>2.7.1 旋转和平移的顺序：为什么「看起来一样」但结果不同</h2>
+
+<div class="callout intuition">
+  <span class="tag">先说结论</span>
+  <p><strong>你的直觉没错</strong>：<code>T·R</code> 和 <code>R·T</code> 能实现的变换<em>族</em>完全相同——任何刚性运动都可以写成「先转后移」，也可以写成「先移后转」，只是那个 <code>t</code> 不一样。</p>
+  <p>但<strong>固定同一个 <code>t</code></strong> 时，两者的朝向一样、位置不同。你觉得「一样」，是因为脑子在追踪<strong>朝向</strong>（确实相同），没追踪<strong>精确位置</strong>（不同）。</p>
+</div>
+
+<h3>差在最后那一项</h3>
+
+<div class="formula"><pre class="mat">T · R ：  p → R·p → R·p + t              最终位置 = R·p + t
+R · T ：  p → p + t → R·(p+t) = R·p + R·t  最终位置 = R·p + R·t</pre></div>
+
+<p>两者都有 <code>R·p</code>，朝向部分相同；差别只在最后那一项：<code>t</code> 对 <code>R·t</code>。</p>
+
+<h3>最有用的一句话：顺序决定 t 在哪个坐标系里量</h3>
+
+<table>
+  <thead><tr><th>写法</th><th>t 属于哪个坐标系</th><th>物理含义</th></tr></thead>
+  <tbody>
+    <tr><td><code>T(t)·R</code></td><td><strong>世界坐标</strong></td><td>先转好，再沿世界方向平移 t</td></tr>
+    <tr><td><code>R·T(t)</code></td><td><strong>模型 / 局部坐标</strong></td><td>先在局部方向平移 t，再整体转进世界</td></tr>
+  </tbody>
+</table>
+
+<p>所以：想「往世界 +x 方向挪 2 格」→ 用 <code>T·R</code>，<code>t = (2,0)</code>；用 <code>R·T</code> 写同一个动作 → <code>t</code> 得写成 <code>R⁻¹·(2,0)</code>，因为它要先在局部坐标系里量。</p>
+
+<p><strong>顺序不是「对错」，而是「你这句话里的 t 是按谁的尺子量的」。</strong></p>
+
+<h3>数值对照</h3>
+
+<p><code>R</code> = 绕原点逆时针 90°，<code>t = (2,0)</code>，<code>p = (1,0)</code>：</p>
+
+<table>
+  <thead><tr><th>顺序</th><th>计算</th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td><code>T·R</code>（先转后移）</td><td><code>R·p = (0,1)</code>，再 <code>+ t</code></td><td><strong>(2, 1)</strong></td></tr>
+    <tr><td><code>R·T</code>（先移后转）</td><td><code>p + t = (3,0)</code>，再 <code>R·(3,0)</code></td><td><strong>(0, 3)</strong></td></tr>
+  </tbody>
+</table>
+
+<p>（注意 <code>R·t = (0,2)</code>，所以 <code>R·T</code> 的结果是 <code>(0,1) + (0,2) = (0,3)</code>，与公式一致。）</p>
+
+<h3>为什么会「看着一样」：它们都只是「绕某个点转 90°」</h3>
+
+<div class="callout key">
+  <span class="tag">Chasles 定理</span>
+  <p><strong>二维的任何刚性运动都是绕某个点的旋转</strong>（或纯平移）。所以：</p>
+  <ul>
+    <li><code>T·R</code>（绕原点转 90°，再移 (2,0)）= 绕 <strong>(1,1)</strong> 转 90°</li>
+    <li><code>R·T</code>（先移 (2,0)，再绕原点转 90°）= 绕 <strong>(−1,1)</strong> 转 90°</li>
+  </ul>
+  <p><strong>两者都是「转 90°」，只是绕的点不同。</strong>这才是你直觉上觉得一样的真正来源——它们属于同一类运动，顺序决定的是<strong>到底是哪个点</strong>。</p>
+</div>
+
+<p>验算第一个：<code>p=(1,0)</code> 绕 <code>(1,1)</code> 转 90° → <code>p−c=(0,−1)</code> → <code>R(0,−1)=(1,0)</code> → <code>+c=(2,1)</code> ✓，和 <code>T·R</code> 一致。</p>
+
+<h3>什么时候真的可以交换</h3>
+
+<p><code>T·R = R·T</code> 要求 <code>R·t = t</code>，也就是 <strong>t 落在旋转轴上</strong>：</p>
+
+<ul>
+  <li><strong>二维</strong>：除了 <code>t=0</code> 或 <code>θ=0/360°</code>，基本不交换；</li>
+  <li><strong>三维有个漂亮的例子</strong>：绕 z 轴旋转 <strong>和</strong> 沿 z 轴平移<strong>可以交换</strong>——因为 <code>Rz</code> 不动 z 分量，<code>Rz·(0,0,tz) = (0,0,tz)</code>。</li>
+</ul>
+
+<p>验一下：<code>T·R: p → Rz·p → Rz·p + (0,0,5)</code>；<code>R·T: p → p+(0,0,5) → Rz·p + (0,0,5)</code>。相等 ✓</p>
+
+<p>这和上面「四类可交换」那张表是一致的——那张表列的是<strong>同类</strong>操作，这里是<strong>异类</strong>操作的一个特例。</p>
+
+<h3>串回管线：M = T·R·S 为什么是这个顺序</h3>
+
+<div class="formula"><pre class="mat">p → S·p          缩放，在模型坐标系里量（模型自己的长宽高）
+  → R·(S·p)      旋转，仍在模型坐标系里量
+  → T·(...)      平移，在世界坐标系里量（把物体摆到场景某处）</pre></div>
+
+<p><strong>最右边的最先在「模型自己的尺子」下做，最左边的最后在「世界的尺子」下做。</strong>这就是 <code>T·R·S</code> 成为标准写法的原因——它不是死记的顺序，而是坐标系归属的自然结果。</p>
+
+<h2>2.8 升到三维：4×4 矩阵</h2>
+
+<p>二维用 3×3（齐次三元组），三维用 4×4（齐次四元组）。所有规则原样继承：<strong>列向量在右、后做的在左边、逆变换反序</strong>。</p>
+
+<h3>手算一遍 4×4 乘法</h3>
+
+<p>把点 <code>p = (1, 2, 3)</code> 沿 x 方向平移 5：</p>
+
+<div class="matrow" data-label="T =" data-matrix="1 0 0 5; 0 1 0 0; 0 0 1 0; 0 0 0 1"></div>
+
+<p>乘的时候<strong>一行配一列，四个乘积相加</strong>：</p>
+
+<div class="formula"><pre class="mat">1·1 + 0·2 + 0·3 + 5·1 = 6
+0·1 + 1·2 + 0·3 + 0·1 = 2
+0·1 + 0·2 + 1·3 + 0·1 = 3
+0·1 + 0·2 + 0·3 + 1·1 = 1</pre></div>
+
+<p>结果 <code>p′ = (6, 2, 3)</code>。</p>
+
+<p>看第 1 行：只有 (0,0) 位置的 1 和 (0,3) 位置的 5 起作用，所以结果是 <code>1·1 + 5·1 = 6</code>——<strong>平移量就是靠第 4 列「加」到坐标上的</strong>。</p>
+
+<p>最后一行的 <code>0,0,0,1</code> 保证第四个分量算出来还是 1（点还是点，不是向量）。等第 4 课把最后一行改成 <code>0,0,−1,0</code>，第四个分量就变成 <code>−z</code> 了——<strong>那就是透视的秘密</strong>。</p>
+
+<h3>三维平移</h3>
+<div class="matrow" data-label="T =" data-matrix="1 0 0 tx; 0 1 0 ty; 0 0 1 tz; 0 0 0 1"></div>
+
+<h3>三维缩放</h3>
+<div class="matrow" data-label="S =" data-matrix="sx 0 0 0; 0 sy 0 0; 0 0 sz 0; 0 0 0 1"></div>
+
+<p>绕任意点 <code>(x0, y0, z0)</code> 缩放，还是「把枢轴搬来搬去」：<code>M = T(x0,y0,z0)·S·T(−x0,−y0,−z0)</code>。</p>
+
+<h3>绕坐标轴旋转</h3>
+
+<div class="matrow" data-label="Rx(θ) =" data-matrix="1 0 0 0; 0 cosθ -sinθ 0; 0 sinθ cosθ 0; 0 0 0 1"></div>
+
+<div class="matrow" data-label="Ry(θ) =" data-matrix="cosθ 0 sinθ 0; 0 1 0 0; -sinθ 0 cosθ 0; 0 0 0 1"></div>
+
+<div class="matrow" data-label="Rz(θ) =" data-matrix="cosθ -sinθ 0 0; sinθ cosθ 0 0; 0 0 1 0; 0 0 0 1"></div>
+
+<div class="callout pitfall">
+  <span class="tag">易错：Ry 的符号为什么和另外两个相反</span>
+  <p>从 x 轴转到 y 轴是 <code>x → y</code>，从 y 到 z 是 <code>y → z</code>，但<strong>从 z 到 x 才是 y 轴旋转的正方向</strong>——手性绕了一圈回来。把 Ry 的 sin 位置照抄 Rz 的写法一定会错。</p>
+  <p><strong>验算方法</strong>：<code>Ry(90°)</code> 应该把 <code>(1,0,0)</code> 转到 <code>(0,0,−1)</code>（右手系下绕 y 逆时针）。代进矩阵算一遍就能确认符号。</p>
+</div>
+
+<p>本课<strong>全部用右手系</strong>：<code>x × y</code> 指向 z。OpenGL 的相机朝 −z，所以「+z」在相机背后。左手系里 <code>x × y</code> 指向 −z，DirectX 传统用左手系。混用两套约定是画面镜像的头号原因。</p>
+
+<h2>2.9 绕任意轴旋转：Rodrigues 公式</h2>
+
+<p>设转轴是单位向量 <code>r = (x, y, z)</code>（满足 <code>x²+y²+z²=1</code>），转角 θ，记 <code>c = cosθ</code>、<code>s = sinθ</code>：</p>
+
+<div class="matrow" data-label="M_R ="
+     data-matrix="(1−c)x² + c   (1−c)xy − sz   (1−c)xz + sy   0;
+                  (1−c)xy + sz   (1−c)y² + c   (1−c)yz − sx   0;
+                  (1−c)xz − sy   (1−c)yz + sx   (1−c)z² + c    0;
+                        0              0             0         1"></div>
+
+<h3>推导（两步，理解比背更重要）</h3>
+
+<p>把点 P 沿轴分解成「平行于轴」和「垂直于轴」两部分：<code>P = P∥ + P⊥</code>，其中</p>
+
+<div class="formula"><pre class="mat">P∥ = (r · P) r          P⊥ = P − P∥</pre></div>
+
+<ol>
+  <li><strong>平行分量不动</strong>：绕轴旋转不改变沿轴的位置，所以 <code>P∥′ = P∥</code>。</li>
+  <li><strong>垂直分量在垂直于轴的平面里转</strong>。这个平面里的两个正交基是 <code>P⊥</code> 和 <code>r × P</code>（两者等长，都是 |P⊥|）。转 θ 后：<code>P⊥′ = P⊥·cosθ + (r × P)·sinθ</code></li>
+</ol>
+
+<p>合起来：</p>
+
+<div class="formula"><pre class="mat">P′ = P·cosθ + (r × P)·sinθ + r(r · P)(1 − cosθ)</pre></div>
+
+<p>写成矩阵就是上面的 M_R。三种等价写法（便于记忆）：</p>
+
+<div class="formula"><pre class="mat">M_R = c·I + (1 − c)·r·rᵀ + s·[r]×</pre></div>
+
+<div class="matrow" data-label="[r]× =" data-matrix="0 -z y; z 0 -x; -y x 0"></div>
+
+<p style="text-align:center;color:var(--ink-3);font-family:var(--sans);font-size:13px">↑ 叉乘的矩阵形式：<code>[r]× · P = r × P</code></p>
+
+<h3>从向量式到矩阵式：逐项对一遍</h3>
+
+<p>第一步：<code>r × P</code> 写成 <code>[r]× · P</code>。验一下：<code>[r]×·(1,0,0)ᵀ = (0, z, −y)ᵀ</code>，而 <code>r × (1,0,0) = (0, z, −y)</code> ✓</p>
+
+<p>第二步：<code>r(r·P)</code> 写成 <code>(r·rᵀ)·P</code>，其中</p>
+
+<div class="matrow" data-label="r·rᵀ =" data-matrix="x² xy xz; xy y² yz; xz yz z²"></div>
+
+<p>第三步：三项加起来 <code>M_R = c·I + s·[r]× + (1−c)·r·rᵀ</code>。逐项核对：</p>
+
+<table>
+  <thead><tr><th>位置</th><th><code>c·I</code></th><th><code>s·[r]×</code></th><th><code>(1−c)rrᵀ</code></th><th>三者和</th></tr></thead>
+  <tbody>
+    <tr><td>m₀₀</td><td>c</td><td>0</td><td>(1−c)x²</td><td>(1−c)x² + c ✓</td></tr>
+    <tr><td>m₀₁</td><td>0</td><td>−sz</td><td>(1−c)xy</td><td>(1−c)xy − sz ✓</td></tr>
+    <tr><td>m₀₂</td><td>0</td><td>+sy</td><td>(1−c)xz</td><td>(1−c)xz + sy ✓</td></tr>
+    <tr><td>m₁₀</td><td>0</td><td>+sz</td><td>(1−c)xy</td><td>(1−c)xy + sz ✓</td></tr>
+    <tr><td>m₁₂</td><td>0</td><td>−sx</td><td>(1−c)yz</td><td>(1−c)yz − sx ✓</td></tr>
+    <tr><td>m₂₀</td><td>0</td><td>−sy</td><td>(1−c)xz</td><td>(1−c)xz − sy ✓</td></tr>
+  </tbody>
+</table>
+
+<div class="callout key">
+  <span class="tag">背法（省掉一半记忆量）</span>
+  <p><strong>对角线</strong>永远是 <code>(1−c)×自己乘自己 + c</code>。</p>
+  <p><strong>非对角线</strong>永远是 <code>(1−c)×两个分量相乘</code>，再带一个 <code>±s×第三个分量</code>。</p>
+  <p>顺着 <code>x → y → z → x</code> 的三个取<strong>负</strong>号：<code>m₀₁ 带 −sz</code>、<code>m₁₂ 带 −sx</code>、<code>m₂₀ 带 −sy</code>；反着的三个取<strong>正</strong>号：<code>m₁₀ = +sz</code>、<code>m₂₁ = +sx</code>、<code>m₀₂ = +sy</code>。</p>
+</div>
+
+<p><strong>自检</strong>：把 <code>r = (1,0,0)</code> 代入，M_R 应退化成 Rx；<code>r = (0,1,0)</code> 退化成 Ry；<code>r = (0,0,1)</code> 退化成 Rz。三组最大差异都是 <code>0.000000</code>。考场上用这个方法验算你的矩阵。</p>
+
+<p><strong>数值验算</strong>（<code>r = (1,1,1)/√3</code>，θ = 30°）：</p>
+
+<div class="formula"><pre class="mat">m₀₀ = (1−c)x² + c = (1 − 0.8660)/3 + 0.8660 = 0.9107
+程序输出 m₀₀ = 0.910684  ✓</pre></div>
+
+<h2>2.10 复合顺序怎么判（课件原题）</h2>
+
+<div class="callout exam">
+  <span class="tag">课件原题（slide 13）</span>
+  <p><strong>Given the following composite transformation matrix M, what is the execution order?</strong></p>
+  <div class="matrow" data-label="M ="
+       data-matrix="0.707 0 0.707 1; 0 1 0 2; -0.707 0 0.707 3; 0 0 0 1"></div>
+  <p>A. Translate first, then rotate<br>
+     B. Rotate first, then translate<br>
+     C. Rotate and translate simultaneously<br>
+     D. The order cannot be determined</p>
+  <p><strong>判法：看第 4 列。</strong></p>
+  <p>左上 3×3 是 <code>[[0.707, 0, 0.707], [0, 1, 0], [−0.707, 0, 0.707]]</code>，正是<strong>绕 y 轴转 45°</strong>（cos45° = 0.707，且 (0,2) 与 (2,0) 符号相反，是 Ry 的特征）。</p>
+  <p>第 4 列 <code>(1,2,3)ᵀ</code> 是<strong>原始平移量，没有被旋转矩阵改过</strong>。</p>
+  <p>若「先旋转后平移」，矩阵形如 <code>T·R = [R | t]</code>，第 4 列就是 t 本身 ✓</p>
+  <p>若「先平移后旋转」，则形如 <code>R·T = [R | R·t]</code>，第 4 列会变成被 R 作用后的 t（本例外 (1,2,3) 会被转成 (2.83, 2, 1.41) 之类），与题目不符。</p>
+  <p><strong>答案：B，先旋转，后平移。</strong></p>
+</div>
+
+<div class="callout key">
+  <span class="tag">万能判据</span>
+  <p>看第 4 列<strong>有没有被旋转矩阵拧过</strong>。没拧过 ⇒ 平移是最后做的；拧过 ⇒ 平移是最先做的。这个判据贯穿整门课。</p>
+</div>
+
+<h2>2.11 法线不能直接乘 M</h2>
+
+<p>顶点用 M 变换，但<strong>法线要用「法线矩阵」</strong>：<code>(M⁻¹)ᵀ</code>，即 M 的逆的转置。为什么？非均匀缩放会把法线「拉歪」，让它不再垂直于表面；逆矩阵转置恰好抵消这个歪斜。第 8 课光照时会真正用到它，这里先记住结论。</p>
+
+<h2>2.12 动手：拖滑块，看房子怎么动</h2>
+
+<p>灰色虚线是模型坐标里的「小房子」，红色是乘了 <code>M = T·R·S</code> 之后的世界坐标。拖动滑块，观察：平移只挪位置、旋转绕原点、缩放改变大小；再改矩阵读数，看数字怎么变。</p>
+
+<div class="demo">
+  <canvas id="transform-canvas" width="450" height="380"></canvas>
+  <div class="controls">
+    <label>旋转 θ <input type="range" id="t-angle" min="0" max="360" value="0" step="1"></label>
+    <label>缩放 s <input type="range" id="t-scale" min="0.3" max="2" value="1" step="0.05"></label>
+    <label>平移 tx <input type="range" id="t-tx" min="-2" max="2" value="0" step="0.1"></label>
+    <label>平移 ty <input type="range" id="t-ty" min="-2" max="2" value="0" step="0.1"></label>
+    <pre id="t-readout" class="readout"></pre>
+    <p id="t-labels" class="readout"></p>
+  </div>
+</div>
+
+<div class="callout intuition">
+  <span class="tag">试一下</span>
+  <p>把 θ 调到 90°、s 调到 2、tx 调到 1，检查点 (1,0) 是不是落在 (1,2)——和 2.6 的手算一致。再把顺序在脑子里换成 T·S·R，看结果差在哪。</p>
+</div>
+
+<h2>2.13 落到代码：二维矩阵类</h2>
+
+<pre><code>// 只做三件最小的事：构造变换矩阵、矩阵相乘、矩阵乘向量。
+// 约定：列向量在右（P' = M * P），因此「后做的变换乘在左边」。
+struct Mat3 { float m[3][3]; };
+struct Vec3 { float x, y, w; };   // 齐次分量：点取 1，方向取 0
+
+Mat3 identity3() {
+    Mat3 r = {{{1,0,0},{0,1,0},{0,0,1}}};
+    return r;
+}
+
+Mat3 multiply(const Mat3&amp; a, const Mat3&amp; b) {
+    Mat3 r;
+    for (int i = 0; i &lt; 3; ++i)
+        for (int j = 0; j &lt; 3; ++j) {
+            float sum = 0.0f;
+            for (int k = 0; k &lt; 3; ++k)
+                sum += a.m[i][k] * b.m[k][j];
+            r.m[i][j] = sum;
+        }
+    return r;
+}
+
+Vec3 apply(const Mat3&amp; a, const Vec3&amp; p) {
+    Vec3 r;
+    r.x = a.m[0][0]*p.x + a.m[0][1]*p.y + a.m[0][2]*p.w;
+    r.y = a.m[1][0]*p.x + a.m[1][1]*p.y + a.m[1][2]*p.w;
+    r.w = a.m[2][0]*p.x + a.m[2][1]*p.y + a.m[2][2]*p.w;
+    return r;
+}
+
+Mat3 makeTranslate(float tx, float ty) {
+    Mat3 r = identity3();
+    r.m[0][2] = tx;
+    r.m[1][2] = ty;
+    return r;
+}
+
+Mat3 makeScale(float sx, float sy) {
+    Mat3 r = identity3();
+    r.m[0][0] = sx;
+    r.m[1][1] = sy;
+    return r;
+}
+
+Mat3 makeRotate(float degree) {
+    float rad = degree * 3.14159265f / 180.0f;
+    float c = std::cos(rad), s = std::sin(rad);
+    Mat3 r = identity3();
+    r.m[0][0] =  c;  r.m[0][1] = -s;
+    r.m[1][0] =  s;  r.m[1][1] =  c;
+    return r;
+}
+
+// 绕任意点旋转：搬过去 -> 转 -> 搬回来。三步顺序不能换。
+Mat3 rotateAboutPoint(float degree, float px, float py) {
+    return multiply(multiply(makeTranslate(px, py), makeRotate(degree)),
+                    makeTranslate(-px, -py));
+}</code></pre>
+
+<h3>三维版：4×4</h3>
+
+<pre><code>struct Mat4 { float m[4][4]; };
+
+Mat4 operator*(const Mat4&amp; A, const Mat4&amp; B) {
+    Mat4 C{};
+    for (int i = 0; i &lt; 4; ++i)
+        for (int j = 0; j &lt; 4; ++j)
+            for (int k = 0; k &lt; 4; ++k)
+                C.m[i][j] += A.m[i][k] * B.m[k][j];
+    return C;
+}
+
+// 点：w = 1；向量：w = 0
+Vec4 transformPoint(const Mat4&amp; M, const Vec4&amp; p) {
+    return {
+        M.m[0][0]*p.x + M.m[0][1]*p.y + M.m[0][2]*p.z + M.m[0][3]*p.w,
+        M.m[1][0]*p.x + M.m[1][1]*p.y + M.m[1][2]*p.z + M.m[1][3]*p.w,
+        M.m[2][0]*p.x + M.m[2][1]*p.y + M.m[2][2]*p.z + M.m[2][3]*p.w,
+        M.m[3][0]*p.x + M.m[3][1]*p.y + M.m[3][2]*p.z + M.m[3][3]*p.w,
+    };
+}</code></pre>
+
+<p>在「软件渲染管线」里，这一步就是顶点着色器的开头：<code>vec4 world = model * vec4(pos, 1.0)</code>。注意 <code>w=1</code>；如果在这里写成 <code>0</code>，平移就丢了——这是新手最常见的 bug。</p>
+
+<div class="callout pitfall">
+  <span class="tag">屏幕坐标里的三个坑</span>
+  <ol>
+    <li><strong>y 轴向下</strong>：<code>makeRotate(30)</code> 在屏幕上看起来是顺时针。要「视觉逆时针」，传 −30。</li>
+    <li><strong>参考点</strong>：所有「绕某点」的变换都必须是 <code>T(P)·M·T(−P)</code>，漏掉任何一个 T 都会变成绕原点。</li>
+    <li><strong>先乘后除</strong>：如果做了透视（<code>w ≠ 1</code>），取屏幕坐标前必须除以 w（第 4 课）。</li>
+  </ol>
+</div>
+
+<h2>2.14 英文：这一站的词</h2>
+
+<table class="vocab">
+  <thead><tr><th>English</th><th>中文</th></tr></thead>
+  <tbody>
+    <tr><td>modeling transformation</td><td>建模变换</td></tr>
+    <tr><td>model space / local space</td><td>模型坐标 / 局部坐标</td></tr>
+    <tr><td>world space</td><td>世界坐标</td></tr>
+    <tr><td>explicit / implicit / parametric</td><td>显式 / 隐式 / 参数表示</td></tr>
+    <tr><td>convex / concave polygon</td><td>凸 / 凹多边形</td></tr>
+    <tr><td>vertex table</td><td>顶点表</td></tr>
+    <tr><td>homogeneous coordinates</td><td>齐次坐标</td></tr>
+    <tr><td>affine transformation</td><td>仿射变换（线性 + 平移）</td></tr>
+    <tr><td>shearing</td><td>错切</td></tr>
+    <tr><td>inverse matrix</td><td>逆矩阵</td></tr>
+    <tr><td>composite transformation</td><td>复合变换</td></tr>
+    <tr><td>commutative</td><td>可交换的</td></tr>
+    <tr><td>singular value decomposition (SVD)</td><td>奇异值分解</td></tr>
+    <tr><td>Rodrigues' rotation formula</td><td>罗德里格斯旋转公式（绕任意轴）</td></tr>
+    <tr><td>execution order</td><td>执行顺序</td></tr>
+    <tr><td>column-major</td><td>列主序（OpenGL 习惯）</td></tr>
+    <tr><td>normal matrix</td><td>法线矩阵 (M⁻¹)ᵀ</td></tr>
+    <tr><td>right-handed system</td><td>右手系（x × y 指向 z）</td></tr>
+  </tbody>
+</table>
+
+<h2>2.15 考点速查表</h2>
+
+<table>
+  <thead><tr><th>问题</th><th>答题要点（考场上直接写这几句）</th></tr></thead>
+  <tbody>
+    <tr><td>为什么要用齐次坐标？</td><td>使平移也能用矩阵乘法表示，从而把一系列变换合并为单个矩阵，一次乘法完成。</td></tr>
+    <tr><td>齐次坐标怎么还原成普通点？</td><td>除以 W：<code>x = X/W</code>、<code>y = Y/W</code>；W = 0 表示方向（无穷远点）。</td></tr>
+    <tr><td>写出平移/旋转/缩放矩阵</td><td>T 的第 3 列是平移量；R 是 cos/sin 组合；S 对角线上是缩放比。</td></tr>
+    <tr><td>绕任意点旋转的矩阵？</td><td><code>T(x0,y0)·R(θ)·T(−x0,−y0)</code>。</td></tr>
+    <tr><td>复合变换的顺序怎么定？</td><td>列向量约定下后做的乘在左边，<code>M = M2·M1</code> 表示先 M1 后 M2；读乘积从右往左。</td></tr>
+    <tr><td>哪些变换可交换？</td><td>两次平移、两次绕同一点旋转、两次缩放、同一轴的两次错切。</td></tr>
+    <tr><td>为什么先缩放再平移与先平移再缩放不同？</td><td>后者会把平移量也乘上缩放因子。</td></tr>
+    <tr><td>复合变换的逆？</td><td><code>(AB)⁻¹ = B⁻¹A⁻¹</code>，顺序要反过来。</td></tr>
+    <tr><td>为什么 Ry 的符号相反？</td><td>绕 y 的正向是 z → x，与其他两轴的循环顺序不同，照抄会导致转向相反。</td></tr>
+    <tr><td>绕任意轴旋转的公式？</td><td><code>M_R = c·I + (1−c)·r·rᵀ + s·[r]×</code>，r 为单位轴，c = cosθ、s = sinθ。</td></tr>
+    <tr><td>判断复合矩阵执行顺序？</td><td>看第 4 列有没有被旋转矩阵拧过。</td></tr>
+  </tbody>
+</table>
+
+<h2>2.16 自测</h2>
+
+<div class="quiz">
+  <p class="q">Q1. [4, 6, 2] 与下列哪个齐次点表示同一个非齐次点？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">[4, 6, 1]</button>
+    <button class="opt" data-correct="1">[2, 3, 1]</button>
+    <button class="opt" data-correct="0">[4, 6, 0]</button>
+    <button class="opt" data-correct="0">[2, 3, 0]</button>
+  </div>
+  <div class="fb">同除 W：<code>[4,6,2] ÷ 2 = (2,3)</code>。W = 0 表示方向（无穷远点），不是位置。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q2. 为什么图形学要用齐次坐标？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">让坐标可以表示负数</button>
+    <button class="opt" data-correct="0">让屏幕分辨率变得更高</button>
+    <button class="opt" data-correct="1">让平移也能写成矩阵乘法</button>
+    <button class="opt" data-correct="0">让三角形自动变成像素</button>
+  </div>
+  <div class="fb">2×2 矩阵是线性的，装不下常数项平移；加一个 w 维度后，平移变成 3×3 / 4×4 矩阵乘法。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q3. 顶点 p 乘 M = T·R·S，实际经历的变换顺序是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">先缩放，再旋转，最后平移</button>
+    <button class="opt" data-correct="0">先平移，再旋转，最后缩放</button>
+    <button class="opt" data-correct="0">先旋转，再缩放，最后平移</button>
+    <button class="opt" data-correct="0">三者同时发生，没有先后</button>
+  </div>
+  <div class="fb">列向量约定，矩阵从右往左作用：S 最先，T 最后。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q4. 绕 z 轴逆时针转 θ 的 3×3 矩阵，第二行是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">(cosθ, −sinθ, 0)</button>
+    <button class="opt" data-correct="1">(sinθ, cosθ, 0)</button>
+    <button class="opt" data-correct="0">(cosθ, sinθ, 0)</button>
+    <button class="opt" data-correct="0">(−sinθ, cosθ, 0)</button>
+  </div>
+  <div class="fb">标准逆时针旋转：第一行 (cos, −sin)，第二行 (sin, cos)。注意题目问的是第二行。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q5. 下列哪一类变换之间可以交换顺序？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">平移与缩放之间可交换</button>
+    <button class="opt" data-correct="0">旋转与缩放之间可交换</button>
+    <button class="opt" data-correct="1">两次平移之间可以交换</button>
+    <button class="opt" data-correct="0">平移与旋转之间可交换</button>
+  </div>
+  <div class="fb">可交换的只有四类：两次平移、两次绕同一点旋转、两次缩放、同一轴的两次错切。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q6. 先平移 (3,0) 再缩放 (2,1)，与先缩放再平移，结果为什么不同？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">因为缩放矩阵是奇异的</button>
+    <button class="opt" data-correct="1">因为平移量也被缩放了两倍</button>
+    <button class="opt" data-correct="0">因为旋转矩阵不是正交的</button>
+    <button class="opt" data-correct="0">因为齐次坐标 w 变成了零</button>
+  </div>
+  <div class="fb">先平移再缩放时 tx 从 3 变成 6；先缩放再平移则不会。<code>S·T</code> 的第 3 列是 <code>R·t</code> 被缩放过。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q7. Rodrigues 公式中，哪一部分在旋转时完全不动？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">垂直于转轴的那个分量</button>
+    <button class="opt" data-correct="1">平行于转轴的那个分量</button>
+    <button class="opt" data-correct="0">两个分量都按比例缩小</button>
+    <button class="opt" data-correct="0">两个分量互换位置</button>
+  </div>
+  <div class="fb"><code>P∥ = (r·P)r</code> 沿轴方向，绕轴旋转不改变它；垂直分量 <code>P⊥</code> 才在圆盘里转 θ。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q8. Ry(90°) 把 (1,0,0) 转成什么？用它验算符号。</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">(0, 1, 0)</button>
+    <button class="opt" data-correct="0">(0, 0, 1)</button>
+    <button class="opt" data-correct="1">(0, 0, −1)</button>
+    <button class="opt" data-correct="0">(1, 0, 0)</button>
+  </div>
+  <div class="fb">绕 y 逆时针 90° 把 +x 转到 −z，这正是 Ry 中 sin 符号与 Rx、Rz 相反的原因。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q9. 判断复合矩阵「先平移还是先旋转」，看哪个位置？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">看第 4 列有没有被 R 拧过</button>
+    <button class="opt" data-correct="0">看左上 3×3 是不是单位阵</button>
+    <button class="opt" data-correct="0">看最后一行是不是 0001</button>
+    <button class="opt" data-correct="0">看矩阵的迹是否等于 4</button>
+  </div>
+  <div class="fb">第 4 列是原始 t ⇒ 形如 T·R ⇒ 先转后移；第 4 列是 R·t（被拧过）⇒ 形如 R·T ⇒ 先移后转。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q10. 复合变换的逆，正确写法是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">(A·B)⁻¹ = A⁻¹·B⁻¹</button>
+    <button class="opt" data-correct="1">(A·B)⁻¹ = B⁻¹·A⁻¹</button>
+    <button class="opt" data-correct="0">(A·B)⁻¹ = A·B 的转置</button>
+    <button class="opt" data-correct="0">(A·B)⁻¹ 无需求逆，直接相乘</button>
+  </div>
+  <div class="fb">「先 A 后 B」，逆过来就是「先撤销 B，再撤销 A」。顺序搞反是最常见的错误。</div>
+</div>
+
+<div class="callout summary">
+  <span class="tag">本课小结</span>
+  <ol>
+    <li>二维图形有三种表示：<strong>要判断用隐式，要走路用参数，要算 y 用显式</strong>。多边形存顶点表。</li>
+    <li>齐次坐标给点加一个 w，把平移也变成乘法；<strong>点 w=1、方向 w=0</strong>（w=0 是无穷远点）。</li>
+    <li>四个基本矩阵：T（第 3 列是平移量）、R（cos/sin）、S（对角线）、Sh（错切）。</li>
+    <li>列向量约定下：<strong>后做的在左边，读乘积从右往左</strong>。</li>
+    <li>绕任意点/任意轴 = 「搬到标准位置 → 变换 → 搬回去」。</li>
+    <li>逆变换：T(−t)、S(1/s)、R(−θ)；复合的逆要反序 <code>(AB)⁻¹ = B⁻¹A⁻¹</code>。</li>
+    <li>平移、旋转、缩放、同轴错切各自内部可交换；混着来一般不可交换。</li>
+    <li>三维就是二维加一维：4×4、齐次四元组。<strong>Ry 的 sin 符号与 Rx、Rz 相反</strong>，用 Ry(90°) 验算。</li>
+    <li>绕任意轴用 Rodrigues：<code>c·I + (1−c)·rrᵀ + s·[r]×</code>，三轴代入自检。</li>
+    <li>判断复合顺序：<strong>看第 4 列有没有被旋转矩阵拧过</strong>。</li>
+  </ol>
+</div>
+
+<a class="next-card" href="0003-viewing.html">
+  <span class="label">下一课 · 第 3 课</span>
+  <strong>取景变换：把相机摆好</strong>
+  <p style="margin:8px 0 0;color:var(--ink-2);font-size:15px">eye / center / up 三个参数、相机的 l/u/f 三根轴、M_view 的完整推导，以及为什么相机朝 −z 看。</p>
+</a>
+
+<p class="footer-note">有任何一点没落地——比如「为什么 f 是反的」「错切为什么保持面积」——直接在对话里问我。下一课见。</p>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/matrix.js"></script>
+<script src="../assets/transform-demo.js"></script>
+</body>
+</html>

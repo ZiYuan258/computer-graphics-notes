@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第 3 课 · 取景变换：把相机摆好</title>
+<link rel="stylesheet" href="../assets/teach.css">
+</head>
+<body>
+
+<nav class="course-nav">
+  <a href="../index.html">课程主页</a>
+  <a href="0002-modeling-transforms.html">上一课</a>
+  <a href="0004-projection.html">下一课</a>
+  <a href="../reference/glossary.html">术语表</a>
+</nav>
+
+<p class="eyebrow">第 3 课 · 管线第 ② 站 · Viewing Transformation</p>
+<h1>取景变换：把相机摆好</h1>
+<p class="subtitle">本课含笔记 6.3 节（取景变换）的全部内容：相机三参数、l/u/f 三轴、M_view 完整推导、课件两道原题与实测数据。读完这一页，不需要再翻 PPT 或笔记。</p>
+
+<div class="callout motivation">
+  <span class="tag">Motivation · 这一站在做什么</span>
+  <p>上一课把每个物体都搬进了同一个世界坐标系。可屏幕只显示「相机看到的那一片」。取景变换干的事，就是<strong>把整个世界相对相机挪一次</strong>：相机往前走一步，等价于整个世界往后退一步。</p>
+  <p>它不改变任何形状和大小，只是换了个坐标系。但它决定了后面投影矩阵能写成什么简单形式——所以必须先把相机的三根轴算出来。</p>
+</div>
+
+<h2>3.1 三个参数定义一台相机</h2>
+
+<p>给一台相机，你只需要回答三个问题。这三个参数就是 OpenGL 老接口 <code>gluLookAt</code> 的输入：</p>
+
+<table>
+  <thead><tr><th>参数</th><th>含义</th><th>少了它会怎样</th></tr></thead>
+  <tbody>
+    <tr><td><code>eye</code></td><td>相机位置——眼睛在哪</td><td>不知道从哪看</td></tr>
+    <tr><td><code>center</code></td><td>相机看向的点——盯住哪</td><td>不知道朝哪看</td></tr>
+    <tr><td><code>up</code></td><td>相机的上方向 up vector</td><td>画面会绕视线自转，歪掉</td></tr>
+  </tbody>
+</table>
+
+<pre><code>gluLookAt(eyeX, eyeY, eyeZ,
+          centerX, centerY, centerZ,
+          upX, upY, upZ);</code></pre>
+
+<div class="callout intuition">
+  <span class="tag">直觉</span>
+  <p>想象你举着手机拍照。<code>eye</code> 是手机位置，<code>center</code> 是镜头对准的东西，<code>up</code> 是「手机顶部朝哪」——手机横着拿还是竖着拿，画面完全不同，但位置和朝向都没变。这就是为什么需要第三个参数。</p>
+</div>
+
+<h2>3.2 相机坐标系的三根轴</h2>
+
+<p>相机有自己的 x、y、z 轴，约定俗成的名字是 <code>l</code>（屏幕向右）、<code>u</code>（屏幕上）、<code>f</code>（看向的反方向）。它们必须两两垂直、长度为 1。</p>
+
+<div class="callout pitfall">
+  <span class="tag">最关键的约定：相机朝 −z 看</span>
+  <p>本课程（以及 OpenGL 传统）里，<strong>相机看向 −z 方向</strong>。所以 <code>f</code> 定义为「从目标指向相机」，即 <code>f = normalize(eye − center)</code>——它是视线的<strong>反方向</strong>。相机前方的东西，在相机坐标里都是负的 z。</p>
+  <p>这条约定决定了后面所有公式里的负号。第 4 课透视矩阵里 <code>w = −z</code>、近平面在 <code>z = −n</code>，全部源于此。<strong>中途不要换约定。</strong></p>
+</div>
+
+<p>三根轴怎么算：</p>
+
+<div class="formula"><pre class="mat">f = normalize(eye − center)      从目标指向相机
+l = normalize(up × f)            相机 x 轴
+u = f × l                        相机 y 轴（已正交已归一）</pre></div>
+
+<p>为什么 <code>u = f × l</code> 不用再归一化？因为 <code>f</code> 和 <code>l</code> 已互相垂直且都是单位长度，叉乘结果的长度就是 1。</p>
+
+<h3>为什么叫 left 算出来是「右」</h3>
+
+<p>很多教材写 <code>left = up × f</code>。在那套约定里 <code>f</code> 是从眼睛看向目标（正前方），而本课的 <code>f</code> 方向翻了一次（目标 → 相机），所以叉乘结果也翻了：<code>up × f</code> 得到的是相机的 <strong>+x</strong>，也就是屏幕向右。</p>
+
+<p>数值验一下最稳。设 <code>eye = (0,0,5)</code>、<code>center</code> 为原点、<code>up = (0,1,0)</code>：</p>
+
+<div class="formula"><pre class="mat">f = (0,0,5) − (0,0,0) = (0,0,5) → 归一化 (0,0,1)
+l = up × f = (0,1,0) × (0,0,1) = (1,0,0)
+u = f × l  = (0,0,1) × (1,0,0) = (0,1,0)
+
+世界点 (1,2,0) → 相机坐标 (1, 2, −5)</pre></div>
+
+<p>x 保持 +1，说明这根轴确实是「向右」。若真按「向左」理解，画面会左右镜像。</p>
+
+<div class="callout key">
+  <span class="tag">要点</span>
+  <p>不必纠结叫 <code>left</code> 还是 <code>right</code>。照公式算出 <code>l, u, f</code> 三根正交单位轴，把它们当作「相机坐标系的 x、y、z」用进 <code>M_view</code> 就对了。</p>
+</div>
+
+<h2>3.3 取景矩阵的推导</h2>
+
+<p>「换坐标系」拆成两步：</p>
+
+<ol>
+  <li><strong>平移</strong>：把相机挪到原点。<code>P → P − eye</code></li>
+  <li><strong>旋转</strong>：把世界轴转到相机轴上。用点乘投影：<code>x′ = l·(P−eye)</code>，<code>y′ = u·(P−eye)</code>，<code>z′ = f·(P−eye)</code></li>
+</ol>
+
+<p>点乘就是投影——把 <code>P − eye</code> 分别投到三根轴上，得到它在相机坐标里的三个分量。三维再多一个 f 轴（深度）。</p>
+
+<h2>3.3.1 为什么是「点乘」：用另一套尺子重新读同一个向量</h2>
+
+<div class="callout intuition">
+  <span class="tag">这一节回答最核心的疑问</span>
+  <p>那三个式子 <strong>并没有在做「旋转」</strong>，它们在做的是「<strong>用另一套尺子重新读同一个向量</strong>」。理解了这一点，公式就变自然了。</p>
+</div>
+
+<h3>① 点乘的物理意义：读出在某个方向上的分量</h3>
+
+<p>单位向量 <code>l</code> 与向量 <code>v</code> 点乘：</p>
+
+<div class="formula"><pre class="mat">l · v = |l| |v| cosθ = |v| cosθ        （因为 |l| = 1）</pre></div>
+
+<p><code>|v|·cosθ</code> 正是 <strong>v 在 l 这条轴上的投影长度</strong>——也就是 v 在 l 方向上的分量。</p>
+
+<p>所以 <code>l·v</code> 的物理意义就是：<strong>「v 沿 l 方向走多远」</strong>。而「沿某个方向走多远」，恰恰就是「坐标」的定义。</p>
+
+<h3>② 更关键：正交归一基下，点积就是坐标</h3>
+
+<p>任何向量 <code>v</code> 在正交归一基 <code>{l, u, f}</code> 下都能唯一分解：</p>
+
+<div class="formula"><pre class="mat">v = a·l + b·u + c·f</pre></div>
+
+<p>那么 <code>(a, b, c)</code> 是什么？两边各点乘 <code>l</code>：</p>
+
+<div class="formula"><pre class="mat">v·l = (a·l + b·u + c·f)·l
+    = a(l·l) + b(u·l) + c(f·l)
+    = a·1    + b·0    + c·0        ← 正交归一：l·l=1，u·l=f·l=0
+    = a</pre></div>
+
+<p><strong><code>a = l·v</code>。</strong>同理 <code>b = u·v</code>、<code>c = f·v</code>。</p>
+
+<div class="callout key">
+  <span class="tag">这就是全部内容</span>
+  <p><strong>在正交归一基下，「坐标」和「点积」是同一件事。</strong>求坐标不需要解方程组、不需要求逆矩阵，点乘一下就行。</p>
+  <p>如果基<strong>不</strong>正交归一，上面 <code>b(u·l)</code> 那项就不为 0，<code>l·v</code> 就不再等于 <code>a</code>——那时必须解线性方程组。<strong>这就是 <code>l, u, f</code> 必须先正交归一化的原因。</strong></p>
+</div>
+
+<h3>③ 为什么要先减 eye</h3>
+
+<p>点乘只能测出「相对于原点」的位置。但相机坐标的原点是 <code>eye</code>，不是世界原点。</p>
+
+<p>所以先做 <code>v = P − eye</code>（把 eye 挪到原点），再点乘——得到的才是<strong>相对相机</strong>的坐标：</p>
+
+<div class="formula"><pre class="mat">P′ = ( l·(P−eye),  u·(P−eye),  f·(P−eye) )
+      └─ x 坐标 ─┘  └─ y 坐标 ─┘  └─ z 坐标 ─┘</pre></div>
+
+<h3>④ 数值示例</h3>
+
+<p>用一台转过 90° 的相机：<code>eye = (5,0,0)</code>、看向原点、<code>up = (0,1,0)</code>：</p>
+
+<div class="formula"><pre class="mat">f = normalize(eye − center) = (1,0,0)
+l = normalize(up × f) = (0,0,−1)
+u = f × l = (0,1,0)</pre></div>
+
+<p>取世界点 <code>P = (3, 2, −1)</code>：</p>
+
+<div class="formula"><pre class="mat">P − eye = (−2, 2, −1)
+
+x′ = l·(P−eye) = (0,0,−1)·(−2,2,−1) =  0 + 0 + 1 =  1
+y′ = u·(P−eye) = (0,1,0)·(−2,2,−1)  =  0 + 2 + 0 =  2
+z′ = f·(P−eye) = (1,0,0)·(−2,2,−1)  = −2 + 0 + 0 = −2</pre></div>
+
+<p>相机坐标 <code>(1, 2, −2)</code>。逐项核对：</p>
+
+<table>
+  <thead><tr><th>坐标</th><th>值</th><th>含义</th><th>核对</th></tr></thead>
+  <tbody>
+    <tr><td>x′</td><td>1</td><td>在相机<strong>右侧</strong> 1 个单位</td><td>相机在 (5,0,0) 朝 −x 看，右侧是 <code>l=(0,0,−1)</code>；P 的 z=−1 正在右侧 ✓</td></tr>
+    <tr><td>y′</td><td>2</td><td>在相机<strong>上方</strong> 2 个单位</td><td>P 的 y=2 ✓</td></tr>
+    <tr><td>z′</td><td>−2</td><td>在相机<strong>前方</strong> 2 个单位</td><td>负 z 才在相机前面 ✓</td></tr>
+  </tbody>
+</table>
+
+<p>反向验证：<code>P = eye + x′·l + y′·u + z′·f = (5,0,0) + (0,0,−1) + (0,2,0) + (−2,0,0) = (3,2,−1)</code> ✓</p>
+
+<h3>⑤ 为什么基向量在「行」上</h3>
+
+<p><code>l·v = lx·vx + ly·vy + lz·vz</code>——这是「<strong>行</strong>乘<strong>列</strong>」的形式。所以把 <code>l</code> 写成矩阵的<strong>第一行</strong>：</p>
+
+<div class="matrow">
+  <span class="matlabel">M_R·v =</span>
+  <span class="matrix"><pre>lx ly lz</pre></span>
+  <span style="font-family:var(--mono)">· v</span>
+  <span class="matlabel">=</span>
+  <span class="matrix"><pre>l·v
+u·v
+f·v</pre></span>
+</div>
+
+<p>第一行点乘 <code>v</code> 得到 <code>l·v</code>——正好是你要的 <code>x′</code>。<strong>「基向量作行」是「点积读坐标」的直接结果，不是约定。</strong></p>
+
+<h3>⑥ 最容易混的坑：两个方向矩阵</h3>
+
+<p>这里有两个矩阵，互为转置，但做的事相反：</p>
+
+<table>
+  <thead><tr><th></th><th>矩阵</th><th>基向量位置</th><th>做什么</th></tr></thead>
+  <tbody>
+    <tr><td><strong>被动</strong>（换坐标系）</td><td><code>M_R</code>（行是 l,u,f）</td><td><strong>行</strong></td><td>世界坐标 → 相机坐标</td></tr>
+    <tr><td><strong>主动</strong>（旋转物体）</td><td><code>M_Rᵀ</code>（列是 l,u,f）</td><td><strong>列</strong></td><td>相机坐标 → 世界坐标</td></tr>
+  </tbody>
+</table>
+
+<div class="callout pitfall">
+  <span class="tag">「把世界旋转到相机轴上」这句话容易骗人</span>
+  <p>如果真是<strong>主动旋转</strong>，那 P 会动。但这里 <strong>P 完全没动，动的只是描述它的那套数字</strong>。</p>
+  <p>这种「被动变换」用的正是旋转矩阵的<strong>转置</strong>，而转置恰好把列变成行——这就是为什么这里出现了点积形式。</p>
+</div>
+
+<div class="callout summary">
+  <span class="tag">一句话总结</span>
+  <p><code>l, u, f</code> 是相机在世界里的三根轴。要问「P 在相机眼里落在哪」，就是问「<strong>P−eye 沿这三根轴各走多远</strong>」——而「沿某轴走多远」这件事，只能用点积来问。</p>
+</div>
+
+<p>先把两个矩阵分开写清楚：</p>
+
+<div class="matrow" data-label="M_R =" data-matrix="lx ly lz 0; ux uy uz 0; fx fy fz 0; 0 0 0 1"></div>
+
+<div class="matrow" data-label="M_T =" data-matrix="1 0 0 -xe; 0 1 0 -ye; 0 0 1 -ze; 0 0 0 1"></div>
+
+<div class="formula"><pre class="mat">M_view = M_R · M_T</pre></div>
+
+<p>乘开之后是最常用的形式：</p>
+
+<div class="matrow" data-label="M_view ="
+     data-matrix="lx ly lz -(l·e); ux uy uz -(u·e); fx fy fz -(f·e); 0 0 0 1"></div>
+
+<div class="callout pitfall">
+  <span class="tag">易错：为什么基向量在「行」上</span>
+  <p>旋转矩阵的<strong>行</strong>是「新坐标系的基在旧坐标系下的坐标」。这里 <code>l, u, f</code> 是相机坐标轴在世界系中的方向，所以它们构成矩阵的行；乘出来正好是「把点投影到各轴上」的点积形式 <code>l·P</code>。</p>
+  <p>如果写成列，得到的是反方向的旋转（世界相对相机转），画面会转反。</p>
+</div>
+
+<h3>顺序：先移后转</h3>
+
+<p><code>M_view = M_R · M_T</code>——列向量约定下从右往左作用，所以是<strong>先平移、后旋转</strong>。这和上一课 <code>M = T·R·S</code>（先缩放后旋转最后平移）方向正好相反，很容易记混。</p>
+
+<table>
+  <thead><tr><th>矩阵</th><th>第 4 列是谁</th><th>谁先发生</th><th>复合写法</th></tr></thead>
+  <tbody>
+    <tr><td>普通复合变换</td><td>原始平移量 t，没被旋转过</td><td>先转后移</td><td><code>T · R</code></td></tr>
+    <tr><td>取景矩阵 M_view</td><td><code>−R·e</code>，已经被旋转过</td><td>先移后转</td><td><code>R · T</code></td></tr>
+  </tbody>
+</table>
+
+<p>代进去验一下：作用到 P 上是从右往左，先 <code>M_T</code> 把点平移 −e（eye 变成原点），再 <code>M_R</code> 把世界轴转到相机轴，得到 <code>R(P − e) = RP − Re</code>——第 4 列正好是 <code>−Re</code> ✓</p>
+
+<h2>3.3.2 为什么是「−e」而不是「+e」：M_view 是相机摆放矩阵的逆</h2>
+
+<div class="callout pitfall">
+  <span class="tag">这一节回答最常被问到的疑点</span>
+  <p>「把原点平移到相机」听上去像是加 <code>+e</code>，为什么矩阵里写的是 <code>−e</code>？因为 <strong>M_view 是「相机摆放矩阵」的逆</strong>。</p>
+</div>
+
+<p>先把相机从它的坐标系放到世界里，一共两步：</p>
+
+<ol>
+  <li><strong>转</strong>：把相机的三根轴转到世界轴上，用 <code>Rᵀ</code>（因为 <code>R</code> 的行是 <code>l,u,f</code>，所以 <code>Rᵀ</code> 的列是 <code>l,u,f</code>，即 <code>Rᵀ·[a,b,c]ᵀ = a·l + b·u + c·f</code>）；</li>
+  <li><strong>移</strong>：把相机送到 <code>e</code> 这个位置，用 <code>T(e)</code>。</li>
+</ol>
+
+<div class="formula"><pre class="mat">M_cam = T(e) · Rᵀ          相机摆放：先转，后移</pre></div>
+
+<p>取景要做的是<strong>反过来</strong>：已知世界坐标，求相机坐标。所以对它求逆：</p>
+
+<div class="formula"><pre class="mat">M_view = M_cam⁻¹
+       = (T(e) · Rᵀ)⁻¹
+       = (Rᵀ)⁻¹ · T(e)⁻¹        ← 逆序法则 (AB)⁻¹ = B⁻¹A⁻¹
+       = R · T(−e)</pre></div>
+
+<div class="callout key">
+  <span class="tag">两个结论，一个式子全解释</span>
+  <p><strong>① <code>+e</code> 变 <code>−e</code></strong>：因为 <code>T(e)</code> 的逆就是 <code>T(−e)</code>。</p>
+  <p><strong>② 为什么先移后转</strong>：摆放时是「先转后移」<code>T(e)·Rᵀ</code>，取逆之后秩序自动翻成「先移后转」<code>R·T(−e)</code>。第 2 课讲的逆序法则，在这里直接兑现。</p>
+</div>
+
+<h3>两种说法，同一个运动</h3>
+
+<p>「把相机搬到原点」和「把坐标原点搬到相机」听起来相反，其实描述同一件事。但对<strong>点</strong>施加的变换永远是 <code>−e</code>：</p>
+
+<table>
+  <thead><tr><th>说法</th><th>谁在动</th><th>点的坐标怎么变</th></tr></thead>
+  <tbody>
+    <tr><td>「把相机搬到原点」（相机在动）</td><td>相机移动 <code>+e</code> 的反方向，即 <code>−e</code></td><td>点的坐标值变化 <code>−e</code></td></tr>
+    <tr><td>「把坐标原点搬到相机」（坐标系在动）</td><td>原点移动 <code>+e</code></td><td>点的坐标值变化 <code>−e</code></td></tr>
+  </tbody>
+</table>
+
+<p>直觉上：你往右走一步，感觉上是「世界往左退了一步」。<strong>相机移动 <code>+e</code>，点在相机坐标里的位置就移动 <code>−e</code>。</strong></p>
+
+<h3>数值验证：转过 90° 的相机才看得出区别</h3>
+
+<p>取 <code>eye = (5,0,0)</code>、看向原点、<code>up = (0,1,0)</code>：</p>
+
+<div class="formula"><pre class="mat">f = (1, 0, 0)
+l = normalize(up × f) = normalize((0,1,0) × (1,0,0)) = (0, 0, −1)
+u = f × l = (1,0,0) × (0,0,−1) = (0, 1, 0)
+
+        ⎡ 0  0  −1 ⎤
+R =     ⎢ 0  1   0 ⎥
+        ⎣ 1  0   0 ⎦
+
+R · e = R · (5,0,0) = (0, 0, 5)
+平移项 = −R · e = (0, 0, −5)</pre></div>
+
+<p>验证世界原点 <code>(0,0,0)</code>：<code>R(0 − e) = −R·e = (0, 0, −5)</code> ✓，原点确实在相机前方 5 处。</p>
+
+<p>再看两种错误做法：</p>
+
+<table>
+  <thead><tr><th>做法</th><th>平移项</th><th>原点变成</th><th>对不对</th></tr></thead>
+  <tbody>
+    <tr><td>先平移 <code>−e</code>，再旋转</td><td><code>−R·e = (0,0,−5)</code></td><td><code>(0,0,−5)</code></td><td>✓ 在正前方</td></tr>
+    <tr><td>先旋转，再在相机系平移 <code>−e</code></td><td><code>−e = (−5,0,0)</code></td><td><code>(−5,0,0)</code></td><td>✗ 说原点在相机左边</td></tr>
+  </tbody>
+</table>
+
+<p>第二种错得很隐蔽：矩阵长得也像 <code>[R | t]</code>，但 <code>t</code> 用错了坐标系——<code>e</code> 是<strong>世界坐标</strong>里的向量，不能直接塞进相机系的平移位。必须先让 <code>R</code> 把它转过去变成 <code>R·e</code>，再取负。</p>
+
+<p><strong>「先平移后旋转」的真正含义</strong>：平移在<strong>世界坐标系</strong>里做（所以直接用 <code>−e</code>），旋转在平移<strong>之后</strong>做（所以 <code>R</code> 会顺手把平移的结果也转过去）。顺序反了，平移量就得换一套坐标系表达。</p>
+
+<h3>另一种等价叙述</h3>
+
+<p>如果更习惯「先旋转再平移」的叙述，也可以，只是平移量要写成相机系里的：</p>
+
+<div class="formula"><pre class="mat">P′ = R·P − R·e    ⇒    M_view = T(−R·e) · R</pre></div>
+
+<p>这和 <code>R · T(−e)</code> 是<strong>同一个矩阵</strong>，展开都是 <code>[R | −R·e]</code>。分解的叙述方式不唯一，但最终矩阵唯一。写代码时用 <code>R · T(−e)</code> 更直观——<code>−e</code> 可以直接从 <code>eye</code> 拿到，不用先算 <code>R·e</code>。</p>
+
+<h2>3.3.3 反向：从相机坐标回到世界坐标</h2>
+
+<p>取景是「世界 → 相机」，反过来就是「相机 → 世界」，用它的逆矩阵：</p>
+
+<div class="formula"><pre class="mat">M_cam = M_view⁻¹ = T(e) · Rᵀ</pre></div>
+
+<p><code>Rᵀ</code> 的列就是 <code>l, u, f</code>，所以这个式子可以直接读成人话：</p>
+
+<div class="formula"><pre class="mat">P_world = e + a·l + b·u + c·f        (a,b,c) 是相机坐标</pre></div>
+
+<p><strong>从相机位置 <code>e</code> 出发，沿 <code>l</code> 方向走 a、沿 <code>u</code> 方向走 b、沿 <code>f</code> 方向走 c。</strong></p>
+
+<div class="callout pitfall">
+  <span class="tag">最常见的说法错误：平移方向说反</span>
+  <p>「把相机坐标移到世界坐标 = 把相机坐标轴转到世界坐标轴 + <strong>把相机移到世界坐标原点</strong>」——</p>
+  <p>后半句<strong>反了</strong>。要做的是把相机<strong>从原点搬回它在世界里的真实位置 <code>e</code></strong>，也就是加 <code>+e</code>。</p>
+  <p>原因很直白：相机本来就在 <code>e</code>，不在原点。「相机在原点」是<strong>相机坐标系</strong>的定义，不是世界坐标系的状态。要从相机坐标回到世界坐标，就是<strong>撤销</strong>上次那个「把相机挪到原点」的动作——撤销 <code>−e</code> 就是 <code>+e</code>。</p>
+</div>
+
+<table>
+  <thead><tr><th>方向</th><th>复合写法</th><th>从右往左（实际顺序）</th><th>平移量</th></tr></thead>
+  <tbody>
+    <tr><td>世界 → 相机（取景）</td><td><code>R · T(−e)</code></td><td><strong>先平移，后旋转</strong></td><td><code>−e</code></td></tr>
+    <tr><td>相机 → 世界（反向）</td><td><code>T(e) · Rᵀ</code></td><td><strong>先旋转，后平移</strong></td><td><code>+e</code></td></tr>
+  </tbody>
+</table>
+
+<p>两者互为逆矩阵，<strong>顺序正好相反、平移符号也相反</strong>——这是 <code>(AB)⁻¹ = B⁻¹A⁻¹</code> 的直接结果，不是巧合。</p>
+
+<h3>数值验证</h3>
+
+<p>还是用 <code>eye = (5,0,0)</code>、看向原点、<code>up = (0,1,0)</code> 那台转过 90° 的相机：<code>l=(0,0,−1)</code>、<code>u=(0,1,0)</code>、<code>f=(1,0,0)</code>。</p>
+
+<p>已知某点的相机坐标 <code>(0, 0, −5)</code>（在相机前方 5 处），求世界坐标：</p>
+
+<div class="formula"><pre class="mat">P_world = e + 0·l + 0·u + (−5)·f
+        = (5,0,0) + (−5)·(1,0,0)
+        = (0,0,0)   ✓  正好是世界原点</pre></div>
+
+<p>再验一个：<code>eye=(0,0,5)</code>，<code>l=(1,0,0)</code>、<code>u=(0,1,0)</code>、<code>f=(0,0,1)</code>，相机坐标 <code>(1,2,−5)</code>：</p>
+
+<div class="formula"><pre class="mat">P_world = (0,0,5) + 1·(1,0,0) + 2·(0,1,0) + (−5)·(0,0,1) = (1,2,0)  ✓</pre></div>
+
+<h3>方向向量不加 +e</h3>
+
+<p>上面的 <code>+e</code> 只对<strong>点</strong>（<code>w=1</code>）成立。如果 <code>(a,b,c)</code> 表示的是<strong>方向</strong>（<code>w=0</code>，比如法线、光线方向），它不该被平移影响：</p>
+
+<div class="formula"><pre class="mat">方向_world = a·l + b·u + c·f        ← 只有 Rᵀ，没有 +e</pre></div>
+
+<p>这就是第 2 课「点 w=1、向量 w=0」那个区分在取景变换里的实际后果。</p>
+
+<h2>3.4 实测：eye(0,0,5)、center 原点、up(0,1,0)</h2>
+
+<pre><code>f = (0,0,1),  l = (1,0,0),  u = (0,1,0)
+M_view 对角线为 1，平移 (0,0,-5)
+世界点 (1,2,0) → 相机坐标 (1.000, 2.000, -5.000)</code></pre>
+
+<p>距离 5 的点在相机坐标里 z = −5，符合「相机看向 −z」的约定。</p>
+
+<h2>3.5 动手：拖动相机，看坐标怎么变</h2>
+
+<p>下面是世界坐标系的<strong>俯视图</strong>（x-z 平面，z 向下画）。黑点是相机 <code>eye</code>，绿点是它盯着的 <code>target</code>（原点），橙点 <code>P</code> 是世界里的一个点。蓝箭头是 <code>f</code>，橙箭头是 <code>l</code>。</p>
+
+<div class="demo">
+  <canvas id="view-canvas" width="440" height="340"></canvas>
+  <div class="controls">
+    <label>相机距离 <input type="range" id="v-dist" min="2" max="9" value="5" step="0.5"></label>
+    <label>方位角 <input type="range" id="v-angle" min="0" max="180" value="0" step="5"></label>
+    <label>P 的 x <input type="range" id="v-px" min="-4" max="4" value="2" step="0.5"></label>
+    <label>P 的 z <input type="range" id="v-pz" min="-4" max="4" value="0" step="0.5"></label>
+    <pre id="v-readout" class="readout"></pre>
+  </div>
+</div>
+
+<div class="callout intuition">
+  <span class="tag">试一下</span>
+  <p>方位角 0、距离 5、P 放在 (2, 0)：此时 <code>P_cam = (2, 1, −5)</code>——z 是<strong>负的</strong>，因为相机朝 −z 看。再把方位角转到 90°，相机绕到侧面，同一个 P 的相机坐标完全变了，但它在世界里的位置没动。</p>
+</div>
+
+<h2>3.6 落到代码</h2>
+
+<pre><code>struct Vec3 { float x, y, z; };
+
+Vec3 operator-(Vec3 a, Vec3 b) { return {a.x-b.x, a.y-b.y, a.z-b.z}; }
+float dot(Vec3 a, Vec3 b)      { return a.x*b.x + a.y*b.y + a.z*b.z; }
+Vec3 cross(Vec3 a, Vec3 b) {
+    return {a.y*b.z - a.z*b.y,
+            a.z*b.x - a.x*b.z,
+            a.x*b.y - a.y*b.x};
+}
+Vec3 normalize(Vec3 v) {
+    float L = std::sqrt(dot(v, v));
+    return {v.x/L, v.y/L, v.z/L};
+}
+
+Mat4 lookAt(Vec3 eye, Vec3 center, Vec3 up) {
+    Vec3 f = normalize(eye - center);   // 注意：目标 -> 相机
+    Vec3 l = normalize(cross(up, f));
+    Vec3 u = cross(f, l);
+    return Mat4{
+        { l.x,  l.y,  l.z, -dot(l, eye) },
+        { u.x,  u.y,  u.z, -dot(u, eye) },
+        { f.x,  f.y,  f.z, -dot(f, eye) },
+        { 0,    0,    0,    1            },
+    };
+}</code></pre>
+
+<p>这段代码就是「软件渲染管线」里 <code>M_view</code> 的全部来源。第 5 课那条被标记为「阶段3 待实现」的裁剪函数，用的就是这里的相机坐标——<code>z</code> 为负才在相机前方。</p>
+
+<h2>3.7 英文：这一站的词</h2>
+
+<table class="vocab">
+  <thead><tr><th>English</th><th>中文</th></tr></thead>
+  <tbody>
+    <tr><td>viewing transformation</td><td>取景变换</td></tr>
+    <tr><td>view / eye coordinate system</td><td>相机坐标系 / 视点坐标系</td></tr>
+    <tr><td>world coordinate system</td><td>世界坐标系（场景的全局固定参考系）</td></tr>
+    <tr><td>eye / center / up</td><td>相机位置 / 看向点 / 上方向</td></tr>
+    <tr><td>look-at matrix</td><td>取景矩阵</td></tr>
+    <tr><td>orthonormal basis</td><td>正交归一基（l, u, f 两两垂直、长度 1）</td></tr>
+    <tr><td>right-handed system</td><td>右手系（x × y 指向 z）</td></tr>
+    <tr><td>line of sight</td><td>视线</td></tr>
+    <tr><td>up vector</td><td>上方向向量</td></tr>
+  </tbody>
+</table>
+
+<div class="callout exam">
+  <span class="tag">课件原题：视点坐标系 vs 世界坐标系</span>
+  <p><strong>① Which of the following statements about the view coordinate system is correct?</strong></p>
+  <ul>
+    <li>A. The origin is located at the center of the scene. ❌ 原点在 eye。</li>
+    <li>B. The positive direction of the Z-axis usually points along the line of sight. ❌ 说反了：相机朝 −z 看，+z 指向相机背后。</li>
+    <li><strong>C. It is used to describe the position of an object relative to the observer. ✓</strong></li>
+    <li>D. It is a fixed coordinate system. ❌ 相机一动它就动。</li>
+  </ul>
+  <p><strong>② Which of the following statements about the world coordinate system is incorrect?</strong></p>
+  <ul>
+    <li>A. It is the global fixed reference frame of the scene. ✓</li>
+    <li><strong>B. Its origin is located at the camera position. ← 这个错</strong>（那是视点坐标系的特征）</li>
+    <li>C. It is used to define the absolute positions of all objects. ✓</li>
+    <li>D. It does not change with the camera position. ✓</li>
+  </ul>
+</div>
+
+<h2>3.8 考点速查表</h2>
+
+<table>
+  <thead><tr><th>问题</th><th>答题要点（考场上直接写这几句）</th></tr></thead>
+  <tbody>
+    <tr><td>取景变换在做什么？</td><td>把世界坐标系里的点换成「以相机为原点、三根轴与相机对齐」的坐标。</td></tr>
+    <tr><td>定义一台相机需要几个参数？</td><td>三个：eye（位置）、center（看向点）、up（上方向）。</td></tr>
+    <tr><td>取景变换怎么做？</td><td>求 <code>f = (ve − vt)/|ve − vt|</code>、<code>l = (up × f)/|up × f|</code>、<code>u = f × l</code>；<code>M_view</code> 用 l,u,f 作行，平移项为 <code>−l·e</code>、<code>−u·e</code>、<code>−f·e</code>。</td></tr>
+    <tr><td>为什么基向量放在行上？</td><td>旋转矩阵的行是「新坐标系的基在旧坐标系下的坐标」；乘出来正好是点积投影形式 <code>l·P</code>。</td></tr>
+    <tr><td>M_view 先平移还是先旋转？</td><td>先平移（把 eye 挪到原点），后旋转（把世界轴转到相机轴），<code>M_view = M_R·M_T</code>。</td></tr>
+    <tr><td>视点坐标系 vs 世界坐标系？</td><td>视点系原点在 eye、随相机移动；世界系是场景全局固定参考系、不随相机变。</td></tr>
+    <tr><td>相机朝哪个方向看？</td><td>朝 −z 看；<code>f</code> 是「目标 → 相机」，即视线反方向。</td></tr>
+  </tbody>
+</table>
+
+<h2>3.9 自测</h2>
+
+<div class="quiz">
+  <p class="q">Q1. 本课程约定相机看向哪个方向？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">相机看向正 +z 方向</button>
+    <button class="opt" data-correct="1">相机看向负 −z 方向</button>
+    <button class="opt" data-correct="0">相机看向正 +x 方向</button>
+    <button class="opt" data-correct="0">相机看向任意方向都行</button>
+  </div>
+  <div class="fb">OpenGL 传统：相机朝 −z 看，相机前方的东西 z 为负。<code>f</code> 定义为「目标 → 相机」，是视线的反方向。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q2. 取景变换需要几个参数？分别是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">两个：eye 与 center</button>
+    <button class="opt" data-correct="0">两个：center 与 up</button>
+    <button class="opt" data-correct="1">三个：eye、center、up</button>
+    <button class="opt" data-correct="0">四个：eye、center、up、fov</button>
+  </div>
+  <div class="fb">三个。<code>up</code> 不能省——少了它，画面会绕视线自转。fov 属于投影，不是取景。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q3. 已知 eye(0,0,4)、center 原点、up(0,1,0)，M_view 的平移项是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">(0, 0, +4)</button>
+    <button class="opt" data-correct="0">(0, 4, 0)</button>
+    <button class="opt" data-correct="1">(0, 0, −4)</button>
+    <button class="opt" data-correct="0">(4, 0, 0)</button>
+  </div>
+  <div class="fb"><code>f=(0,0,1)</code>、<code>l=(1,0,0)</code>、<code>u=(0,1,0)</code>，平移项为 <code>−l·e=0</code>、<code>−u·e=0</code>、<code>−f·e=−4</code>。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q4. M_view 先做平移还是先做旋转？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">先旋转，后平移</button>
+    <button class="opt" data-correct="1">先平移，后旋转</button>
+    <button class="opt" data-correct="0">两者同时进行</button>
+    <button class="opt" data-correct="0">顺序完全不影响结果</button>
+  </div>
+  <div class="fb"><code>M_view = M_R · M_T</code>，从右往左作用：先平移（eye 挪到原点）再旋转（世界轴转到相机轴）。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q5. 基向量 l、u、f 在 M_view 里为什么放在「行」上？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">乘出来正好是点积投影的形式</button>
+    <button class="opt" data-correct="0">因为 OpenGL 要求矩阵是转置的</button>
+    <button class="opt" data-correct="0">因为这样行列式才等于一</button>
+    <button class="opt" data-correct="0">因为行向量比列向量更省内存</button>
+  </div>
+  <div class="fb">旋转矩阵的行是「新坐标系的基在旧坐标系下的坐标」，乘出来是 <code>l·P</code> 形式的点积投影。写成列会得到反向旋转，画面转反。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q6. 视点坐标系的原点在哪？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">位于整个场景的中心点</button>
+    <button class="opt" data-correct="1">位于相机所在的位置</button>
+    <button class="opt" data-correct="0">位于世界坐标的原点处</button>
+    <button class="opt" data-correct="0">位于近裁剪面的中心</button>
+  </div>
+  <div class="fb">视点坐标系以观察者为原点，随相机移动；世界坐标系才是场景的全局固定参考系。</div>
+</div>
+
+<div class="quiz">
+  <p class="q">Q7. 世界坐标系的特征，哪个说法是错的？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">它是场景的全局固定参考系</button>
+    <button class="opt" data-correct="1">它的原点位于相机位置</button>
+    <button class="opt" data-correct="0">它用来定义物体绝对位置</button>
+    <button class="opt" data-correct="0">它不随相机位置而改变</button>
+  </div>
+  <div class="fb">「原点在相机位置」是<strong>视点坐标系</strong>的特征。其余三条都正确。</div>
+</div>
+
+<div class="callout summary">
+  <span class="tag">本课小结</span>
+  <ol>
+    <li>相机由 <code>eye / center / up</code> 三个参数定义，<code>up</code> 决定画面不会歪。</li>
+    <li>本课用右手系，<strong>相机朝 −z 看</strong>，<code>f</code> 是「目标 → 相机」，即视线反方向。</li>
+    <li>三根轴：<code>f = normalize(eye−center)</code>、<code>l = normalize(up×f)</code>、<code>u = f×l</code>；三者两两垂直、长度 1。</li>
+    <li>取景 = 先平移把 eye 挪到原点，再旋转把世界轴转到相机轴；点乘就是投影。</li>
+    <li><code>M_view = M_R·M_T</code>（<strong>先移后转</strong>），基向量放在<strong>行</strong>上，平移项是 <code>−(l·e)</code> 等。</li>
+    <li>视点坐标系随相机移动，世界坐标系固定不动——这是两道选择题的答案。</li>
+  </ol>
+</div>
+
+<a class="next-card" href="0004-projection.html">
+  <span class="label">下一课 · 第 4 课</span>
+  <strong>投影变换：把三维压成二维，还要骗过深度</strong>
+  <p style="margin:8px 0 0;color:var(--ink-2);font-size:15px">针孔相机的相似三角形、透视矩阵的 A 与 B 怎么解、正交投影、NDC 与视口变换、视锥内外怎么判。</p>
+</a>
+
+<a class="source-card" href="file:///D:/作业/计算机图形学/计算机图形学学习笔记.pdf#page=71">
+  <span class="label">主源 · 想再看一遍原文</span>
+  <strong>《计算机图形学学习笔记》6.3 取景变换（PDF 第 71–73 页）</strong>
+  <p style="margin:8px 0 0;color:var(--ink-2);font-size:15px">本课已把该节的推导、课件原题与实测数据全部收入，不读原文也够用。</p>
+</a>
+
+<p class="footer-note">有任何一点没落地——比如「为什么 f 是反的」「基向量为什么在行上」——直接在对话里问我。下一课见。</p>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/matrix.js"></script>
+<script src="../assets/view-demo.js"></script>
+</body>
+</html>

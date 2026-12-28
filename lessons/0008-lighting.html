@@ -1,0 +1,1330 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第 8 课 · 光照与着色：颜色从哪来，一个点有多亮</title>
+<link rel="stylesheet" href="../assets/teach.css">
+<style>
+/* 第 8 课专用 */
+.demo.stack { display: block; }
+.demo.stack .controls { margin-top: 14px; }
+.demo .controls input[type="range"] { display: block; margin: 4px 0 0; max-width: 100%; }
+.demo .controls select { display: block; margin-top: 5px; width: 100%; font: inherit; font-size: 14px; padding: 5px 7px; border-radius: 6px; border: 1px solid var(--rule); background: #fffdf8; color: var(--ink); }
+.demo .controls .val { color: var(--accent); font-family: var(--mono); }
+.demo .controls .row-label { margin-bottom: 10px; color: var(--ink-2); }
+.vis-note { font-family: var(--sans); font-size: 13px; color: var(--ink-3); }
+.keep-case { text-transform: none; }
+.triple { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; }
+.triple figure { margin: 0; flex: 1 1 210px; max-width: 250px; }
+.triple canvas { width: 100%; height: auto; background: #fbf8f2; border: 1px solid var(--rule); border-radius: 6px; }
+.triple .vis-title { font-family: var(--sans); font-size: 13px; font-weight: 600; color: var(--ink-2); margin-bottom: 5px; text-align: center; }
+.triple figcaption { font-family: var(--sans); font-size: 12px; color: var(--ink-3); margin-top: 5px; line-height: 1.45; text-align: center; }
+/* 新词速查卡 */
+.jargon { display: grid; gap: 10px; margin-top: 8px; }
+.jitem { background: #fffdf8; border: 1px solid var(--rule); border-radius: 7px; padding: 9px 12px; font-size: 15px; line-height: 1.6; color: var(--ink); }
+.jitem b { color: var(--ink); margin-right: 6px; }
+.jitem .jen { font-style: italic; color: var(--ink-3); font-size: 13px; margin-left: 4px; font-family: Georgia, "Times New Roman", serif; }
+.jitem em { font-style: normal; color: inherit; }
+.formula pre.mat { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 原生 MathML 公式块 */
+.mathblock {
+  background: var(--paper-2);
+  border-radius: 8px;
+  padding: 12px 16px 14px;
+  margin: 18px 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.mathblock.keybox { background: #eef3f8; border-left: 4px solid var(--blue); border-radius: 0 8px 8px 0; padding-left: 16px; }
+.mathlabel {
+  display: block;
+  font-family: var(--sans);
+  font-size: 12px;
+  letter-spacing: .04em;
+  color: var(--ink-3);
+  margin-bottom: 4px;
+  text-align: center;
+}
+.mathblock math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math, serif; font-size: 1.08em; color: var(--ink); }
+.mathblock math[display="block"] { margin: 4px auto; }
+.mathblock mtext { font-family: var(--sans); font-size: .78em; color: var(--ink-2); }
+.mathnote { font-size: 15px; color: var(--ink-2); margin: -8px 0 16px; font-family: var(--sans); }
+var { font-style: italic; font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; }
+math.inline { font-family: "Cambria Math", "STIX Two Math", math, serif; font-size: 1.04em; white-space: nowrap; }
+table.notation td:first-child { white-space: nowrap; font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; font-style: italic; }
+@media (max-width: 640px) {
+  .mathblock { padding: 10px 8px 12px; }
+  .mathblock math { font-size: .92em; }
+  .mathlabel { text-align: left; }
+  table.notation { font-size: 13px; }
+  table { font-size: 14px; }
+  table th, table td { overflow-wrap: anywhere; word-break: break-word; }
+  table.vocab td:first-child { white-space: normal; }
+  p code, li code, td code { overflow-wrap: anywhere; }
+}
+</style>
+</head>
+<body>
+<main>
+
+<p class="eyebrow">第 8 课 · ⑤ 着色站 · Lighting &amp; Shading</p>
+<h1>光照与着色：一个点看起来有多亮</h1>
+<p class="subtitle">前七课解决了「哪些像素该亮」，但同一个面一直是同一个颜色。这一课给每个点算「有多亮」：光从哪来、表面怎么反光、三角形内部怎么填色。覆盖笔记第 10 章与老师《第 10 章 illumination lighting &amp; shading》的全部知识点，读完这一页，不需要再翻 PPT 或笔记。</p>
+
+<div class="callout motivation">
+  <span class="tag">从一个白球说起</span>
+  <p>想象桌上放着一颗白球，头顶一盏台灯。你一看就知道：<strong>球顶最亮</strong>，往侧面走越来越暗，<strong>背后是一片暗灰</strong>不是纯黑。如果球是塑料做的，某个位置还会出现一小块很亮的白斑，转一下球，白斑跟着跑；换成橡胶球，白斑就没了。</p>
+  <p>同一个球、同一盏灯，为什么有的地方亮、有的地方暗、有的地方有亮斑？答案拆成三件事：</p>
+  <ol>
+    <li><strong>光本身</strong>：光从哪来、多强、离多远、朝哪个方向照。</li>
+    <li><strong>表面材质</strong>：表面是粗糙的（像粉笔、橡胶）还是光滑的（像塑料、金属）；它本身是什么颜色。</li>
+    <li><strong>你站在哪看</strong>：有些亮斑只在特定角度才看得到。</li>
+  </ol>
+  <p>这一课就是把这三点一步步变成能写进程序的公式。每一节我们都<strong>先用大白话讲清道理，再写公式，再代一个数算一遍</strong>。公式只是把道理写成式子，不用怕。</p>
+</div>
+
+<div class="callout key">
+  <span class="tag">本课路线（按顺序读，每一步只用到前面学过的）</span>
+  <p><strong>8.1</strong> 光源：光从哪来 → <strong>8.2</strong> 颜色怎么表示 → <strong>8.3</strong> 光源有多强：四种光源的入射强度 → <strong>8.4</strong> 反射（一）：环境项与漫反射 → <strong>8.5</strong> 反射（二）：镜面高光与 Blinn-Phong → <strong>8.6</strong> 三段合成 Phong 模型 → <strong>8.7</strong> 三种明暗处理 → <strong>8.8</strong> 写进程序 → <strong>8.9</strong> 透视插值修正 → <strong>8.10</strong> 选读 gamma → 小结、考点、自测。</p>
+</div>
+
+
+
+<h2>8.1 光从哪来：四种光源（先用直觉认识）</h2>
+
+<p>真实世界的光很复杂：灯照到墙上，墙把光反弹到天花板，天花板再反弹到桌面……每条光线都在弹来弹去。要精确算清几乎不可能，也太慢。所以计算机图形学用一个聪明的偷懒办法：<strong>把光分成四种简单模型</strong>，每种只负责一类现象。这一节先不写公式，你只要在脑子里有画面就行。</p>
+
+<h3>8.1.1 环境光 Ambient：到处都有的「底光」</h3>
+
+<p>你在房间里开一盏灯，会发现<strong>背对灯的角落也不是全黑</strong>——因为墙、天花板、地板把光弹来弹去，总有一点散光照到那里。环境光就是对这种「乱弹的间接光」的糊弄式近似：假设有一种光，从四面八方均匀地照过来，哪里都一样亮，不管物体朝哪个方向。</p>
+<p>它的唯一作用是<strong>给背光面兜底</strong>，让阴影不至于死黑。它和位置、朝向都没关系，所以最便宜。</p>
+
+<h3>8.1.2 平行光 Directional：太阳</h3>
+
+<p>太阳离地球极远，照到地面上的光线几乎是<strong>互相平行的</strong>，而且从早到晚亮度几乎不随距离变。所以平行光只需要两个信息：<strong>光从哪个方向来</strong>、<strong>有多强</strong>。它没有「灯在哪里」的概念，也没有距离衰减。适合太阳、很远的探照灯。</p>
+
+<h3>8.1.3 点光源 Point：灯泡</h3>
+
+<p>灯泡像一个发光的小球，向<strong>四面八方</strong>均匀发光。离灯泡越远越暗：距离翻一倍，同样大小的一块表面收到的光只剩<strong>四分之一</strong>。这叫<strong>平方反比</strong>规律。点光源需要记住「灯在哪」，因为每个表面点都要重新算一下「灯在我哪个方向、离我多远」。适合灯泡、火把、蜡烛。</p>
+
+<h3>8.1.4 聚光灯 Spot：手电筒、舞台追光灯</h3>
+
+<p>聚光灯就是一个加了罩子的点光源：它也从一个点发光，也随距离衰减，但光只朝<strong>一个主轴方向</strong>射出，像圆锥形的光柱。偏离主轴超过一个角，就完全照不到。这个角叫<strong>截止角 cut-off angle</strong>。如果边缘从亮到暗一刀切会很生硬，实际实现会在里面再设一个较小的内锥，内外锥之间平滑过渡。适合手电筒、车灯、舞台灯。</p>
+
+<h3>8.1.5 四种光源对比</h3>
+
+<table>
+  <thead><tr><th>光源</th><th>生活里像什么</th><th>怎么照</th><th>距离远了会怎样</th><th>贵不贵</th></tr></thead>
+  <tbody>
+    <tr><td>环境光 Ambient</td><td>房间里的散光</td><td>四面八方均匀，到处一样亮</td><td>不受距离影响</td><td>最便宜</td></tr>
+    <tr><td>平行光 Directional</td><td>太阳</td><td>所有光线平行，方向固定</td><td>不变暗</td><td>便宜</td></tr>
+    <tr><td>点光源 Point</td><td>灯泡</td><td>向四周均匀发光，每个点方向不同</td><td>按 1/d² 变暗</td><td>中等</td></tr>
+    <tr><td>聚光灯 Spot</td><td>手电筒</td><td>朝主轴的一个圆锥内发光，锥外全黑</td><td>按 1/d² 变暗，再乘角度衰减</td><td>最贵</td></tr>
+  </tbody>
+</table>
+
+<p>真实场景一般不会只用一种：通常<strong>一个环境光打底，再加一两盏主光</strong>（比如一盏平行光当太阳）。后面的公式会逐个告诉你每种光源怎么算。</p>
+
+<h2>8.2 颜色怎么表示：RGB 与亮度</h2>
+
+<p>在算「有多亮」之前，先要弄清「颜色」在电脑里是什么样子的。</p>
+
+<h3>8.2.1 三原色相加：RGB</h3>
+
+<p>把屏幕放大，每个像素其实是红、绿、蓝三个小发光点。把三个灯的亮度调来调去，就能混出各种颜色。所以电脑里最常用的<strong>RGB 颜色模型</strong>用三个数表示一种颜色：<code>(R, G, B)</code>。每个数是 0 到 255 的整数（正好一个字节），或写成 0 到 1 的小数。本课光照计算全程用 0–1 的小数，最后写到屏幕时才乘 255。</p>
+
+<table>
+  <thead><tr><th>颜色</th><th>(R, G, B) 0–1</th><th>0–255</th><th>哪几个灯在亮</th></tr></thead>
+  <tbody>
+    <tr><td>黑</td><td>(0, 0, 0)</td><td>(0, 0, 0)</td><td>三个全灭</td></tr>
+    <tr><td>白</td><td>(1, 1, 1)</td><td>(255, 255, 255)</td><td>三个全开</td></tr>
+    <tr><td>红</td><td>(1, 0, 0)</td><td>(255, 0, 0)</td><td>只开红灯</td></tr>
+    <tr><td>黄</td><td>(1, 1, 0)</td><td>(255, 255, 0)</td><td>红 + 绿</td></tr>
+    <tr><td>中灰</td><td>(0.5, 0.5, 0.5)</td><td>(128, 128, 128)</td><td>三个都半亮</td></tr>
+  </tbody>
+</table>
+
+<p>这叫<strong>加色模型</strong>：三个分量各管各的发光点，互不干扰。所以算颜色时，可以对红、绿、蓝<strong>三个通道分别做完全一样的运算</strong>。比如一个白球 (1,1,1) 的亮度算出来是 0.48，它的颜色就是 (0.48, 0.48, 0.48)；一个偏红的球 (1, 0.5, 0.3) 在同样亮度下就是三个分量各乘 0.48，得 (0.48, 0.24, 0.144)。</p>
+
+<div class="callout key">
+  <span class="tag">本课先讲「亮度」，颜色就是三份亮度</span>
+  <p>为了把公式看清楚，本课后面大部分地方把它当成<strong>一个数</strong>（0 是黑、1 是全亮），叫<strong>亮度</strong>或光强 <var>I</var>。你只要记住：真实的颜色是把同一个公式对 R、G、B 各算一遍；后面 8.4.4 会专门写「三通道版本」。物体是什么颜色，就看它的材质对哪个通道反得多——红苹果反射红光、吸收绿光和蓝光，所以看起来是红的。</p>
+</div>
+
+<h2>8.3 光源有多强：光到达表面时是多少</h2>
+
+<p>先把问题问对。8.1 认识了四种光源，这一节只回答一件事：<strong>这盏灯照到某个表面点时，到达那里的光有多强？</strong> 这里先不管表面是什么材质、朝哪个方向——那是下一节「反射」的事。我们把这个到达表面的强度记作 <var>I</var><sub>in</sub>（in = 入射），四种光源的区别就体现在 <var>I</var><sub>in</sub> 怎么算。</p>
+
+<p>为了说清方向，先复习几件小工具，后面每一节都要用。</p>
+
+<h3>8.3.1 先备工具：法向、单位向量、点积</h3>
+
+<p><strong>法向 <var>n</var></strong>（第 7 课背面剔除时见过）：表面「朝外」的方向，像在表面插了一根垂直的小箭头。本课只关心表面朝外的那一面。比如桌面朝上，它的法向就是 (0, 1, 0)（y 轴向上）。</p>
+
+<p>这一课还会用到三个方向，<strong>全都从「正在算的那个表面点」出发</strong>：</p>
+<ul>
+  <li><var>n</var>：表面朝哪（法向）；</li>
+  <li><var>l</var>：从表面点指向<strong>光源</strong>（light）；</li>
+  <li><var>v</var>：从表面点指向<strong>眼睛</strong>（view，也就是你看它的方向）。</li>
+</ul>
+
+<div class="callout pitfall">
+  <span class="tag">方向别和第 7 课搞反</span>
+  <p>第 7 课背面剔除用的是 <var>c</var> = 面片 − 眼睛，是「从眼睛指向面片」。这一课的 <var>v</var> = 眼睛 − 表面点，是「从表面点指向眼睛」——正好相反。记住本课的约定：<strong>所有向量都从表面点出发，指出去。</strong></p>
+</div>
+
+<p><strong>单位向量</strong>：长度等于 1 的向量。向量的长度是 √(x²+y²+z²)，把向量除以自己的长度就叫<strong>归一化</strong>。比如 (3,4,0) 长度是 5，归一化后是 (0.6, 0.8, 0)。本课用的 <var>n</var>、<var>l</var>、<var>v</var> 都是单位向量。</p>
+
+<p><strong>点积</strong>（第 7 课用过）：两个向量对应分量相乘再相加：<var>a</var>·<var>b</var> = a<sub>x</sub>b<sub>x</sub> + a<sub>y</sub>b<sub>y</sub> + a<sub>z</sub>b<sub>z</sub>。它最有用的一条性质是：<strong>如果两个都是单位向量，它们的点积就等于夹角的余弦</strong>。</p>
+
+<p>直观地看这几个值：<strong>点积越大、越接近 1，说明两个方向越一致</strong>；等于 0 就说明它们互相垂直；小于 0 就是方向差得超过 90°（朝背面去了）。</p>
+
+<table>
+  <thead><tr><th>两个单位向量的关系</th><th>夹角</th><th>点积（= cos 夹角）</th><th>用方向的话说</th></tr></thead>
+  <tbody>
+    <tr><td>方向完全相同</td><td>0°</td><td>1</td><td>朝着同一个方向</td></tr>
+    <tr><td>差一点，比如约 37°</td><td>36.9°</td><td>0.8</td><td>偏了不到一半</td></tr>
+    <tr><td>垂直</td><td>90°</td><td>0</td><td>互相垂直</td></tr>
+    <tr><td>方向相反</td><td>180°</td><td>−1</td><td>正好相反</td></tr>
+  </tbody>
+</table>
+
+<p>拿白球的一个点试试：球顶那点法向朝上 <var>n</var> = (0, 1, 0)；灯在右上方，从球顶指向灯的方向是 <var>l</var> = (0.6, 0.8, 0)。那么 <var>n</var>·<var>l</var> = 0×0.6 + 1×0.8 + 0×0 = <strong>0.8</strong>。下一节讲漫反射时，这个 0.8 就是「光有多正对着表面」的度量。</p>
+
+<h3>8.3.2 平行光：方向固定，不衰减</h3>
+
+<p>平行光像太阳：所有光线方向相同，距离再远也不变暗。它到达表面的强度就是灯本身的强度：</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">平行光的入射强度</span>
+  <math display="block">
+    <msub><mi>I</mi><mtext>in</mtext></msub><mo>=</mo><msub><mi>I</mi><mtext>light</mtext></msub>
+  </math>
+</div>
+
+<p>方向 <var>l</var> 是全局固定的（比如太阳的方向），每个表面点都用同一个 <var>l</var>。所以平行光最便宜：不用管灯在哪、离多远。</p>
+
+<h3>8.3.3 点光源：距离平方反比</h3>
+
+<p>灯泡向四面八方发光。离得越远，同样的光摊到越大的球面上，所以强度按<strong>距离的平方</strong>变弱：</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">点光源的入射强度：d 是表面点到灯的距离</span>
+  <math display="block">
+    <msub><mi>I</mi><mtext>in</mtext></msub><mo>=</mo><mfrac><msub><mi>I</mi><mtext>light</mtext></msub><msup><mi>d</mi><mn>2</mn></msup></mfrac>
+  </math>
+</div>
+
+<p>而且每个表面点算出的方向 <var>l</var> 都不一样：要用「灯的位置 − 这个表面点」现算，再归一化。这是点光源比平行光贵的原因。</p>
+
+<p>衰减有多狠？取灯强度 <var>I</var><sub>light</sub> = 1，看不同距离到达表面的强度：</p>
+
+<table>
+  <thead><tr><th>距离 d</th><th>1/d²</th><th>入射强度 I<sub>in</sub> = 1/d²</th></tr></thead>
+  <tbody>
+    <tr><td>1 m</td><td>1.0000</td><td>1.0000</td></tr>
+    <tr><td>2 m</td><td>0.2500</td><td>0.2500</td></tr>
+    <tr><td>5 m</td><td>0.0400</td><td>0.0400</td></tr>
+    <tr><td>10 m</td><td>0.0100</td><td>0.0100</td></tr>
+  </tbody>
+</table>
+
+<p>从 1 米到 10 米，只剩百分之一。所以游戏里手电筒照远了就没效果不是 bug，是物理。不过真实引擎很少直接用 1/<var>d</var>²：<var>d</var> 接近 0 时会爆炸（<var>d</var> = 0.1 就放大 100 倍，直接亮成一片白），所以会给灯加一个作用范围，或改用 1/(<var>a</var> + <var>b</var><var>d</var> + <var>c</var><var>d</var>²) 这种带常数项的形式。考试只要求知道 1/<var>d</var>²，本课也只写这一种。</p>
+
+<h3>8.3.4 聚光灯：点光源再乘一个角度开关</h3>
+
+<p>聚光灯就是加了罩子的点光源：先按点光源算距离衰减，再乘一个「罩子因子」<var>falloff</var>(<var>α</var>)：</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">聚光灯的入射强度</span>
+  <math display="block">
+    <msub><mi>I</mi><mtext>in</mtext></msub><mo>=</mo><mfrac><msub><mi>I</mi><mtext>light</mtext></msub><msup><mi>d</mi><mn>2</mn></msup></mfrac><mo>·</mo><mi>falloff</mi><mo>(</mo><mi>α</mi><mo>)</mo>
+  </math>
+</div>
+
+<p>其中 <var>α</var> 是「从灯指向这个点的方向」与「聚光灯主轴」的夹角。<var>falloff</var>(<var>α</var>) 是一个 0 到 1 的开关：<strong>角度小于内锥角时是 1（全亮）；大于截止角时是 0（全黑）；中间平滑过渡</strong>（比如用余弦值的差做插值）。代码里常写 <code>cos(α) ≥ cos(θ_max)</code> 才算亮，因为余弦随角度增大而减小。</p>
+
+<h3>8.3.5 环境光：没有方向，只有一个均匀的强度</h3>
+
+<p>环境光不太一样：它不是从某个方向来的灯，而是假设整个空间里均匀地有一点底光。所以它没有方向 <var>l</var>，也不随距离变化，只有一个强度 <var>I</var><sub>a</sub>：</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">环境光的强度：处处一样，与位置、朝向无关</span>
+  <math display="block">
+    <msub><mi>I</mi><mtext>in,ambient</mtext></msub><mo>=</mo><msub><mi>I</mi><mi>a</mi></msub>
+  </math>
+</div>
+
+<p>注意：这里讲的只是「环境光有多强」，还没有乘材质系数。材质怎样把环境光反出来，是下一节的「环境项」要讲的。这两个东西名字很像，但身份不同：</p>
+
+<div class="callout pitfall">
+  <span class="tag">环境光（光源） ≠ 环境项（反射）</span>
+  <p><strong>环境光</strong>是 8.1 里的一种<strong>光源类型</strong>，它的强度叫 <var>I</var><sub>a</sub>，处处一样；<strong>环境项</strong>是下一节要讲的<strong>反射项</strong>，等于 <var>k</var><sub>a</sub>·<var>I</var><sub>a</sub>，其中 <var>k</var><sub>a</sub> 是材质自己的环境反射系数。一个是「灯有多少光」，一个是「材质反出来多少光」。</p>
+</div>
+
+<h3>8.3.6 四种光源的入射强度汇总</h3>
+
+<table>
+  <thead><tr><th>光源</th><th>到达表面的强度 I<sub>in</sub></th><th>方向 l</th><th>距离衰减</th></tr></thead>
+  <tbody>
+    <tr><td>环境光</td><td><var>I</var><sub>a</sub>（处处一样）</td><td>没有方向</td><td>无</td></tr>
+    <tr><td>平行光</td><td><var>I</var><sub>light</sub></td><td>全局一个方向</td><td>无</td></tr>
+    <tr><td>点光源</td><td><var>I</var><sub>light</sub> / <var>d</var>²</td><td>每个表面点现算</td><td>1/d²</td></tr>
+    <tr><td>聚光灯</td><td><var>I</var><sub>light</sub> / <var>d</var>² × falloff(α)</td><td>每个表面点现算</td><td>1/d² × 角度开关</td></tr>
+  </tbody>
+</table>
+
+<p>这张表是「光源轴」的全部内容。从下一节开始换到另一条轴：<strong>表面拿到这些光之后，会反出去多少、朝哪个方向反</strong>——那才是反射模型。</p>
+
+<h2>8.4 反射模型（一）：环境项与漫反射</h2>
+
+<div class="callout key">
+  <span class="tag">换一条轴：上一节算「灯」，这一节算「表面」</span>
+  <p>8.3 回答的是「灯到达表面时有多强 <var>I</var><sub>in</sub>」。这一节回答：<strong>表面拿到这些光之后，会反出去多少？</strong> 反射模型把「反出去多少」分成三种成分来算：环境项、漫反射项、镜面项。前两种比较基本，先在这一节讲；镜面高光放到下一节 8.5。</p>
+</div>
+
+<h3>8.4.1 环境项：给背光面一点底亮</h3>
+
+<p>环境光在 8.3.5 已经讲过：它是一种「到处都有、强度均匀」的光源，强度是 <var>I</var><sub>a</sub>。但光到了表面，材质不一定全盘接收——它只能反出来一部分。决定反出来多少的是材质的<strong>环境反射系数 <var>k</var><sub>a</sub></strong>（下标 a = ambient）：比如 <var>k</var><sub>a</sub> = 0.3 表示把环境光的 30% 反出来。</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">环境项：环境光强度 × 材质环境反射系数，不管点朝哪、在哪，都一样</span>
+  <math display="block">
+    <mrow><msub><mi>I</mi><mtext>ambient</mtext></msub></mrow><mo>=</mo><msub><mi>k</mi><mi>a</mi></msub><mo>·</mo><msub><mi>I</mi><mi>a</mi></msub>
+  </math>
+</div>
+
+<p>例子：<var>k</var><sub>a</sub> = 0.3、<var>I</var><sub>a</sub> = 1，那么环境项贡献 = 0.3 × 1 = <strong>0.30</strong>。球顶是 0.30，球背面也是 0.30，和朝向无关——这就是为什么背光面不会纯黑。</p>
+
+<p>注意两个数的身份：<var>k</var><sub>a</sub> 是<strong>材质</strong>的属性（这个球多能反环境光），<var>I</var><sub>a</sub> 是<strong>光</strong>的属性（房间多亮）。后面 <var>k</var><sub>d</sub> / <var>k</var><sub>s</sub> 与 <var>I</var> 也是同样的分工。</p>
+
+<div class="callout pitfall">
+  <span class="tag">再强调一次：环境光 ≠ 环境项</span>
+  <p><strong>环境光</strong>（8.1、8.3.5）是一种光源，强度 <var>I</var><sub>a</sub> 处处相同；<strong>环境项</strong>（这里）是反射模型里的一项，等于材质系数 <var>k</var><sub>a</sub> 乘上环境光强度 <var>I</var><sub>a</sub>。前者是灯的事，后者是材质把灯反出来的事。</p>
+</div>
+
+<h3>8.4.2 漫反射：为什么斜着照会暗</h3>
+
+<p>先看一个现象：拿手电筒垂直照墙，光斑又小又亮；把灯斜过来，同一片墙上的光斑被拉长了、变暗了。为什么？因为<strong>同一束光摊到了更大的面积上</strong>：垂直照时能量集中在面积 <var>A</var> 上；斜着照（光与法向夹角为 <var>θ</var>）时，同样的能量摊在 <var>A</var>/cos <var>θ</var> 上，面积变大了 1/cos <var>θ</var> 倍，所以单位面积收到的能量只剩 cos <var>θ</var> 倍。</p>
+
+<p>这种「光照到粗糙表面，向四面八方均匀地漫射出去」的反射叫<strong>漫反射 diffuse reflection</strong>，也叫<strong>朗伯反射 Lambertian</strong>。它的亮度只跟光斜不斜有关，<strong>跟你从哪个角度看无关</strong>——你从正面看粉笔字和从侧面看，它一样亮。</p>
+
+<p>用 8.3 的语言写：表面从灯那里收到的入射强度是 <var>I</var><sub>in</sub>，其中真正被这个朝向「接住」的比例是 <var>n</var>·<var>l</var> = cos <var>θ</var>；材质再把其中的 <var>k</var><sub>d</sub> 反成漫反射。所以：</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">漫反射项（Lambert 余弦定律），I_in 来自 8.3 的任意一种光源</span>
+  <math display="block">
+    <mrow><msub><mi>I</mi><mtext>diffuse</mtext></msub></mrow><mo>=</mo><msub><mi>k</mi><mi>d</mi></msub><mo>·</mo><mi>max</mi><mo>(</mo><mn>0</mn><mo>,</mo><mi>n</mi><mo>·</mo><mi>l</mi><mo>)</mo><mo>·</mo><msub><mi>I</mi><mtext>in</mtext></msub>
+  </math>
+</div>
+
+<p>逐个解释：</p>
+<ul>
+  <li><var>k</var><sub>d</sub>：<strong>材质的漫反射系数</strong>（d = diffuse），0 到 1。越大的表面越能反光（比如白墙 0.8，黑绒 0.05）。</li>
+  <li><var>n</var>·<var>l</var>：光有多正对着表面。8.3.1 算的 0.8 就是它，也就是 cos <var>θ</var>。</li>
+  <li><strong>max(0, …)</strong>：如果点积是负的（光在表面背面，照不到），取 0，不能让它变成负亮度。</li>
+  <li><var>I</var><sub>in</sub>：8.3 里那盏灯到达表面的强度。对平行光来说就是 <var>I</var><sub>light</sub>；对点光源是 <var>I</var><sub>light</sub>/<var>d</var>²；对聚光灯再乘 falloff；对环境光不适用（环境光没有方向，用 8.4.1）。</li>
+</ul>
+
+<p><strong>代数字：</strong>球顶那个点 <var>n</var>·<var>l</var> = 0.8，假设表面是哑光白（<var>k</var><sub>d</sub> = 0.6），一盏平行光强度 <var>I</var><sub>light</sub> = 1（所以 <var>I</var><sub>in</sub> = 1），那么漫反射亮度 = 0.6 × 0.8 × 1 = <strong>0.48</strong>。在 0–255 的线性刻度上，0.48 × 255 ≈ <strong>122</strong>，看起来是中灰。（真实显示器还有 gamma 的问题，放到 8.10 选读讲，这里先按线性刻度理解。）</p>
+
+<p>不同斜度的亮度变化（<var>k</var><sub>d</sub> = 0.6）：</p>
+
+<table>
+  <thead><tr><th>光与法向夹角 θ</th><th>cos θ = <var>n</var>·<var>l</var></th><th>漫反射亮度（kd·cosθ）</th><th>相当于正照的</th></tr></thead>
+  <tbody>
+    <tr><td>0°（正对）</td><td>1.0000</td><td>0.6000</td><td>100%</td></tr>
+    <tr><td>30°</td><td>0.8660</td><td>0.5196</td><td>86.6%</td></tr>
+    <tr><td>45°</td><td>0.7071</td><td>0.4243</td><td>70.7%</td></tr>
+    <tr><td>60°</td><td>0.5000</td><td>0.3000</td><td>50%</td></tr>
+    <tr><td>89°（几乎擦着）</td><td>0.0175</td><td>0.0105</td><td>1.7%</td></tr>
+  </tbody>
+</table>
+
+<div class="callout pitfall">
+  <span class="tag">学漫反射要记住的三件事 + 三个常见错</span>
+  <ol>
+    <li><strong>背光面截断成 0</strong>：当 <var>n</var>·<var>l</var> &lt; 0，说明光在表面背后，要写成 max(0, <var>n</var>·<var>l</var>) = 0，否则背面会出现不该有的亮斑。</li>
+    <li><strong>与视线无关</strong>：公式里没有 <var>v</var>。你从哪看哑光表面，亮度一样。</li>
+    <li><strong>公式里没有距离</strong>：距离衰减是光源的事（已经在 8.3 的 <var>I</var><sub>in</sub> 里算过了），不是材质的事。</li>
+  </ol>
+  <p style="margin-top:6px">三个常见错：① 忘截断 → 背面发亮；② 忘了把 <var>n</var>、<var>l</var> 归一化 → 点积不是余弦，亮度整体偏大；③ 以为 <var>k</var><sub>d</sub> 是一个颜色 → 它对每个颜色通道各有一个值（见 8.4.4）。</p>
+</div>
+
+<p class="mathnote">小注：不同教材对 <var>k</var><sub>d</sub> 的定义可能差一个常数 1/π（把 Lambert 的物理归一化并进系数）。本课和笔记、课件一致，用上面的写法，所有数字都对得上。</p>
+
+<h3>8.4.3 把四种光源代进漫反射</h3>
+
+<p>把 8.3 的 <var>I</var><sub>in</sub> 代进漫反射公式，就得到每种光源各自的漫反射项。注意这里只加了「材质 × 朝向 × 灯」的乘积，没有新增任何物理——只是把两条轴接起来。</p>
+
+<h4>平行光</h4>
+<div class="mathblock keybox">
+  <span class="mathlabel">平行光的漫反射：I_in = I_light，不衰减</span>
+  <math display="block">
+    <mrow><msub><mi>I</mi><mtext>diffuse,directional</mtext></msub></mrow><mo>=</mo><msub><mi>k</mi><mi>d</mi></msub><mo>·</mo><mi>max</mi><mo>(</mo><mn>0</mn><mo>,</mo><mi>n</mi><mo>·</mo><mi>l</mi><mo>)</mo><mo>·</mo><msub><mi>I</mi><mtext>light</mtext></msub>
+  </math>
+</div>
+<p>刚才的 0.48 就是这种情形。不管这个点在 1 米外还是 100 米外，都是 0.48。</p>
+
+<h4>点光源</h4>
+<div class="mathblock keybox">
+  <span class="mathlabel">点光源的漫反射：I_in = I_light / d²</span>
+  <math display="block">
+    <mrow><msub><mi>I</mi><mtext>diffuse,point</mtext></msub></mrow><mo>=</mo><msub><mi>k</mi><mi>d</mi></msub><mo>·</mo><mi>max</mi><mo>(</mo><mn>0</mn><mo>,</mo><mi>n</mi><mo>·</mo><mi>l</mi><mo>)</mo><mo>·</mo><mfrac><msub><mi>I</mi><mtext>light</mtext></msub><msup><mi>d</mi><mn>2</mn></msup></mfrac>
+  </math>
+</div>
+<p>如果 <var>k</var><sub>d</sub>(<var>n</var>·<var>l</var>)<var>I</var><sub>light</sub> = 0.48 不变，就得到和 8.3.3 一模一样的那张表：</p>
+
+<table>
+  <thead><tr><th>距离 d</th><th>1/d²</th><th>漫反射亮度 = 0.48 / d²</th></tr></thead>
+  <tbody>
+    <tr><td>1 m</td><td>1.0000</td><td>0.4800</td></tr>
+    <tr><td>2 m</td><td>0.2500</td><td>0.1200</td></tr>
+    <tr><td>5 m</td><td>0.0400</td><td>0.0192</td></tr>
+    <tr><td>10 m</td><td>0.0100</td><td>0.0048</td></tr>
+  </tbody>
+</table>
+
+<h4>聚光灯</h4>
+<div class="mathblock keybox">
+  <span class="mathlabel">聚光灯的漫反射（I_spot 指这一项）</span>
+  <math display="block">
+    <mrow><msub><mi>I</mi><mtext>spot</mtext></msub></mrow><mo>=</mo><msub><mi>k</mi><mi>d</mi></msub><mo>·</mo><mi>max</mi><mo>(</mo><mn>0</mn><mo>,</mo><mi>n</mi><mo>·</mo><mi>l</mi><mo>)</mo><mo>·</mo><mfrac><msub><mi>I</mi><mtext>light</mtext></msub><msup><mi>d</mi><mn>2</mn></msup></mfrac><mo>·</mo><mi>falloff</mi><mo>(</mo><mi>α</mi><mo>)</mo>
+  </math>
+</div>
+<p>锥外 falloff = 0，整项为 0；锥内按距离平方反比衰减。</p>
+
+<h4>环境光</h4>
+<p>环境光没有方向，不能套 <var>n</var>·<var>l</var>；它对应的反射项就是上面 8.4.1 的「环境项」<var>k</var><sub>a</sub><var>I</var><sub>a</sub>。这就是为什么我们在 8.3 把它和三种「有方向的灯」分开讲：它不参与漫反射公式。</p>
+
+<h3>8.4.4 颜色怎么进入公式：三个通道各算一遍</h3>
+
+<p>前面全部用一个数 <var>I</var> 当亮度（相当于白光照白材质）。真实物体有颜色，怎么做？回想 8.2：RGB 三个通道互不干扰，所以<strong>红、绿、蓝各算一遍同样的式子</strong>。以环境项 + 漫反射为例：</p>
+
+<div class="mathblock">
+  <math display="block">
+    <mtable columnalign="right left" rowspacing="0.35em">
+      <mtr><mtd><msub><mi>I</mi><mtext>R</mtext></msub></mtd><mtd><mo>=</mo><msub><mi>k</mi><mrow><mi>a</mi><mo>,</mo><mtext>R</mtext></mrow></msub><msub><mi>I</mi><mrow><mi>a</mi><mo>,</mo><mtext>R</mtext></mrow></msub><mo>+</mo><msub><mi>k</mi><mrow><mi>d</mi><mo>,</mo><mtext>R</mtext></mrow></msub><mo>·</mo><mi>max</mi><mo>(</mo><mn>0</mn><mo>,</mo><mi>n</mi><mo>·</mo><mi>l</mi><mo>)</mo><mo>·</mo><msub><mi>I</mi><mrow><mtext>in</mtext><mo>,</mo><mtext>R</mtext></mrow></msub></mtd></mtr>
+      <mtr><mtd><msub><mi>I</mi><mtext>G</mtext></msub></mtd><mtd><mtext>同理，把所有下标 R 换成 G</mtext></mtd></mtr>
+      <mtr><mtd><msub><mi>I</mi><mtext>B</mtext></msub></mtd><mtd><mtext>同理，把所有下标 R 换成 B</mtext></mtd></mtr>
+    </mtable>
+  </math>
+</div>
+
+<p>方向项 <var>n</var>·<var>l</var> 与颜色无关，三个通道共用；每个通道不同的是<strong>材质的三个系数</strong> (<var>k</var><sub>a</sub>, <var>k</var><sub>d</sub>) 和<strong>灯光的颜色</strong>（一盏偏黄的路灯，红绿分量高、蓝分量低）。红苹果的 <var>k</var><sub>d</sub> ≈ (0.8, 0.1, 0.1)：红光反射 80%，绿蓝只反 10%，看起来就是红的。后面为了书写简单，仍然用单个数的公式，你需要心里有数：那是在说三个通道里的某一个。</p>
+
+<h2>8.5 高光：镜面反射与 Blinn-Phong</h2>
+
+<p>环境光和漫反射加起来，已经能让球有明有暗、有立体感了。但它们解释不了一件事：<strong>塑料球上那个又小又亮的白斑</strong>。这个白斑不是漫反射——它只在特定角度才看得到，一偏头就没了。这就是<strong>镜面反射 specular reflection</strong>，平时说的<strong>高光 highlight</strong>。</p>
+
+<h3>8.5.1 高光从哪来：镜面弹射</h3>
+
+<p>把表面想象成一面布满小镜子的粗糙平面。光滑的表面（塑料、抛光金属、水面）上，很多小镜子朝向几乎一致：光射过来，大部分朝<strong>同一个方向</strong>弹出去，就像镜子反射。如果你站的位置恰好接住这个弹出去的方向，就会看到一个很亮的斑。站偏一点，就接不到，斑就没了。</p>
+
+<p>所以高光要同时满足两件事：</p>
+<ol>
+  <li><strong>方向对</strong>：光弹出去的方向 <var>r</var> 和你眼睛的方向 <var>v</var> 越接近，越亮；</li>
+  <li><strong>够窄</strong>：稍微偏一点角度，亮度就迅速掉下去，这样斑才是一个「小点」，而不是一大片。</li>
+</ol>
+
+<h3>8.5.2 反射方向 r 怎么算</h3>
+
+<p>把 <var>l</var>（表面指向灯）关于法向 <var>n</var> 做一次「镜像」，就得到反射方向 <var>r</var>。先把 <var>l</var> 拆成两块——<strong>沿着法向的分量</strong>和<strong>贴着表面的切向分量</strong>：</p>
+<ul>
+  <li>沿法向的那块：长度是 <var>n</var>·<var>l</var>，方向是 <var>n</var>，所以向量是 <var>l</var><sub>法向</sub> = (<var>n</var>·<var>l</var>)<var>n</var>。</li>
+  <li>切向那块：就是 <var>l</var> 减去法向那块 = <var>l</var> − (<var>n</var>·<var>l</var>)<var>n</var>。</li>
+</ul>
+<p>镜面反射时，<strong>法向分量不变，切向分量翻过来</strong>（和镜面成像一样：平面镜里，垂直于镜子的前后方向反了，平行于镜子的左右上下没反）。写成式子：</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">r = l_法向 − l_切向 = (n·l)n − [l − (n·l)n] = 2(n·l)n − l</span>
+  <math display="block">
+    <mi>r</mi><mo>=</mo><msub><mi>l</mi><mtext>法向</mtext></msub><mo>−</mo><msub><mi>l</mi><mtext>切向</mtext></msub>
+    <mo>=</mo><mn>2</mn><mo>(</mo><mi>n</mi><mo>·</mo><mi>l</mi><mo>)</mo><mi>n</mi><mo>−</mo><mi>l</mi>
+  </math>
+</div>
+
+<p><strong>代数字核对：</strong><var>n</var> = (0, 1, 0)、<var>l</var> = (0.6, 0.8, 0)，先算 <var>n</var>·<var>l</var> = 0.8。沿法向那块是 (0, 0.8, 0)，切向那块是 (0.6, 0, 0)。法向不变、切向取反：(0, 0.8, 0) − (0.6, 0, 0) = <strong>(−0.6, 0.8, 0)</strong>。用公式 2×0.8×(0,1,0) − (0.6,0.8,0) = (0,1.6,0) − (0.6,0.8,0) 也是同一个结果 ✓。水平方向从向右的 0.6 变成了向左的 −0.6，竖直方向 0.8 不变——这正是光撞上水平桌面后弹向左上方的样子。</p>
+
+<div class="callout pitfall">
+  <span class="tag">另一种说法：如果拿入射光的方向 d = −l 来分解</span>
+  <p>光实际是沿着 <var>d</var> = −<var>l</var> 撞到表面的（从灯飞向表面，所以方向与 <var>l</var> 相反）。这时 <var>d</var> 的法向分量是 (−0.8)(0,1,0) = (0,−0.8,0)（指向物体内部），切向分量是 (−0.6,0,0)。反射后<strong>切向不变、法向反过来朝外</strong>：<var>r</var> = (−0.6,0,0) − (0,−0.8,0) = (−0.6, 0.8, 0)，和上面结果相同 ✓。</p>
+  <p>两种说法描述的是同一条光线，只是参考的向量方向不同：本课把 <var>l</var>（表面指向灯）分解时，<strong>法向不变、切向取反</strong>；如果把入射方向 <var>d</var> = −<var>l</var> 分解，才是<strong>切向不变、法向取反</strong>。考试只记最终式子 <var>r</var> = 2(<var>n</var>·<var>l</var>)<var>n</var> − <var>l</var>，并用上面的数字自检即可。</p>
+</div>
+
+<h3>8.5.3 镜面项：(v·r) 的 nₛ 次方</h3>
+
+<p>有了反射方向 <var>r</var>，就量它和眼睛方向 <var>v</var> 的接近程度：<var>v</var>·<var>r</var> = cos <var>α</var>，<var>α</var> 是两者的夹角。<var>v</var> 和 <var>r</var> 完全重合时 cos <var>α</var> = 1，偏一点就小于 1。为了让它「窄」，再取一个高次方：</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">镜面反射项（Phong 模型的镜面部分）</span>
+  <math display="block">
+    <mrow><msub><mi>I</mi><mtext>specular</mtext></msub></mrow><mo>=</mo><msub><mi>k</mi><mi>s</mi></msub><msup><mrow><mo>(</mo><mi>max</mi><mo>(</mo><mn>0</mn><mo>,</mo><mi>v</mi><mo>·</mo><mi>r</mi><mo>)</mo><mo>)</mo></mrow><msub><mi>n</mi><mi>s</mi></msub></msup><msub><mi>I</mi><mtext>light</mtext></msub>
+  </math>
+</div>
+
+<p>新符号：<var>k</var><sub>s</sub> 是<strong>材质的镜面反射系数</strong>（s = specular），表示这个材质有多「亮面」；<strong><var>n</var><sub>s</sub> 叫高光指数</strong>，决定高光有多窄，越大越窄越尖。为什么取高次方能变窄？看一张表就懂（<var>α</var> 是视线与反射方向的夹角，表里是 (<var>v</var>·<var>r</var>)<sup><var>n</var><sub>s</sub></sup> = (cos <var>α</var>)<sup><var>n</var><sub>s</sub></sup>）：</p>
+
+<table>
+  <thead><tr><th>α（偏了多少度）</th><th>cos α</th><th>nₛ=1</th><th>nₛ=5</th><th>nₛ=30</th><th>nₛ=200</th></tr></thead>
+  <tbody>
+    <tr><td>0°（正对）</td><td>1.0000</td><td>1.0000</td><td>1.0000</td><td>1.0000</td><td>1.0000</td></tr>
+    <tr><td>10°</td><td>0.9848</td><td>0.9848</td><td>0.9263</td><td>0.6317</td><td>0.0468</td></tr>
+    <tr><td>20°</td><td>0.9397</td><td>0.9397</td><td>0.7327</td><td>0.1547</td><td>0.0000</td></tr>
+    <tr><td>30°</td><td>0.8660</td><td>0.8660</td><td>0.4871</td><td>0.0134</td><td>0.0000</td></tr>
+    <tr><td>45°</td><td>0.7071</td><td>0.7071</td><td>0.1768</td><td>0.0000</td><td>0.0000</td></tr>
+  </tbody>
+</table>
+
+<p>读表：<var>n</var><sub>s</sub> = 1 时，偏 10° 还有 98%、偏 45° 还有 71%，高光糊成一片，像蜡；<var>n</var><sub>s</sub> = 200 时，偏 10° 就只剩 4.7%，稍微偏一点就没了，像抛光金属。典型值：塑料大约 30，金属 200 以上。<strong><var>n</var><sub>s</sub> 就是「表面有多光滑」的数字表达。</strong></p>
+
+<h3>8.5.4 Blinn-Phong：算「半程向量」更省事</h3>
+
+<p>Phong 的镜面项要先算反射方向 <var>r</var>（一次镜像，每个像素都要算）。Blinn 发现一个更省事的办法：不与反射方向 <var>r</var> 比较，改为比较<strong>法向 <var>n</var></strong> 和<strong><var>l</var>、<var>v</var> 正中间的「半程向量」<var>h</var></strong>。</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">Blinn-Phong：先求 l 与 v 的单位角平分方向 h，再比 n 与 h</span>
+  <math display="block">
+    <mtable columnalign="center" rowspacing="0.4em">
+      <mtr><mtd><mi>h</mi><mo>=</mo><mfrac><mrow><mi>l</mi><mo>+</mo><mi>v</mi></mrow><mrow><mo>|</mo><mi>l</mi><mo>+</mo><mi>v</mi><mo>|</mo></mrow></mfrac></mtd></mtr>
+      <mtr><mtd><mrow><msub><mi>I</mi><mtext>specular</mtext></msub></mrow><mo>=</mo><msub><mi>k</mi><mi>s</mi></msub><msup><mrow><mo>(</mo><mi>max</mi><mo>(</mo><mn>0</mn><mo>,</mo><mi>n</mi><mo>·</mo><mi>h</mi><mo>)</mo><mo>)</mo></mrow><msub><mi>n</mi><mi>b</mi></msub></msup><msub><mi>I</mi><mtext>light</mtext></msub></mtd></mtr>
+    </mtable>
+  </math>
+</div>
+
+<p><strong>为什么能替代？</strong> 当眼睛方向 <var>v</var> 恰好落在反射方向 <var>r</var> 上时，<var>l</var> 和 <var>v</var> 关于法向 <var>n</var> 左右对称，它们的角平分线正好就是 <var>n</var> 本身。这时 <var>h</var> 和 <var>n</var> 重合，<var>n</var>·<var>h</var> = 1，高光最亮；视线偏一点，角平分线 <var>h</var> 也跟着偏，<var>n</var>·<var>h</var> 就小于 1。</p>
+
+<p><strong>指数为什么要改？</strong> 关键在角度：如果 <var>v</var> 偏离 <var>r</var> 的角度是 <var>α</var>，那么 <var>h</var> 偏离 <var>n</var> 的角度只有 <strong><var>α</var>/2</strong>（角平分线把角度分成两半）。所以两种写法分别是：</p>
+<ul>
+  <li>Phong：<var>v</var>·<var>r</var> = cos <var>α</var>；</li>
+  <li>Blinn：<var>n</var>·<var>h</var> = cos(<var>α</var>/2)。</li>
+</ul>
+<p>cos(<var>α</var>/2) 比 cos <var>α</var> 更接近 1，掉得更慢，所以要让曲线一样窄，指数得放大。放大多少？下表把 Phong 的 <var>n</var><sub>s</sub> = 30、每个偏角下算出的值，改用一个更大的指数 <var>n</var><sub>b</sub> 在 Blinn 里配出同样窄的高光：</p>
+
+<table>
+  <thead><tr><th>偏角 α</th><th>Phong：cos α</th><th>Blinn：cos(α/2)</th><th>要一样窄所需的 n_b（原 n_s=30）</th></tr></thead>
+  <tbody>
+    <tr><td>10°</td><td>0.9848</td><td>0.9962</td><td>120.5</td></tr>
+    <tr><td>20°</td><td>0.9397</td><td>0.9848</td><td>121.9</td></tr>
+    <tr><td>40°</td><td>0.7660</td><td>0.9397</td><td>128.6</td></tr>
+    <tr><td>60°</td><td>0.5000</td><td>0.8660</td><td>144.6</td></tr>
+  </tbody>
+</table>
+
+<p>看出来了吧：所需指数从 120 涨到 145，大约是原来的 4 到 4.8 倍。工程上<strong>统一取 <var>n</var><sub>b</sub> ≈ 4 × <var>n</var><sub>s</sub></strong>。Blinn 的两个好处：① 不用算反射方向 <var>r</var>，少一次计算；② 高光边缘更柔和，更像真实材质。所以现代渲染器默认用 Blinn-Phong。</p>
+
+<div class="callout pitfall">
+  <span class="tag">常见错误：两个指数别混着用</span>
+  <p>Phong 公式用 <var>n</var><sub>s</sub>，Blinn 公式用 <var>n</var><sub>b</sub>，<strong>同样窄的高光</strong>下两者差 4 倍多。如果你把 Phong 的 <var>n</var><sub>s</sub> = 30 直接填进 Blinn 的 (<var>n</var>·<var>h</var>)<sup><var>n</var><sub>b</sub></sup>，因为 <var>n</var>·<var>h</var> 衰减更慢，高光会比预期的<strong>宽得多、糊成一片</strong>（同一指数下偏 30°：Phong 0.013，Blinn 0.353）；反过来，把 Blinn 的 120 填进 Phong，才会窄得只剩一两个像素。要等价就把 Blinn 的指数放大 4–5 倍（<var>n</var><sub>b</sub>≈4<var>n</var><sub>s</sub>）。还有 <var>h</var> 算完必须归一化，点积前也要 max(0, ·) 截断。</p>
+</div>
+
+<div class="callout key">
+  <span class="tag">动手：拖一拖，看 Phong 和 Blinn 两条高光曲线</span>
+  <p>横轴是偏角 <var>α</var>（越靠左越是正对镜面方向），纵轴是归一化的高光亮度。灰虚线是 <strong>Phong</strong> (cos <var>α</var>)<sup><var>n</var><sub>s</sub></sup>；蓝实线是 <strong>Blinn</strong> (cos(<var>α</var>/2))<sup>4<var>n</var><sub>s</sub></sup>。把 <var>n</var><sub>s</sub> 从 1 拉到 200，看曲线怎么从「慢慢下滑的缓坡」变成「尖针」；拖动 <var>α</var> 看同一偏角下两条线各自的值。</p>
+</div>
+
+<div class="demo">
+  <canvas id="spec-canvas" width="460" height="280"></canvas>
+  <div class="controls">
+    <label>高光指数 <var>n</var><sub>s</sub> = <span class="val" id="spec-ns-v">30</span>
+      <input type="range" id="spec-ns" min="1" max="200" step="1" value="30"></label>
+    <label>偏角 <var>α</var> = <span class="val" id="spec-alpha-v">30°</span>
+      <input type="range" id="spec-alpha" min="0" max="90" step="1" value="30"></label>
+    <pre id="spec-readout" class="readout"></pre>
+  </div>
+</div>
+
+<h2>8.6 三段合成：Phong 模型与材质系数</h2>
+
+<p>现在三块积木都齐了：环境光（打底）、漫反射（随光斜度变亮）、镜面高光（随视线与反射方向靠近变亮）。把它们<strong>加起来</strong>，就是完整的 Phong 反射模型：</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">Phong 反射模型：环境 + 漫反射 + 镜面，对每盏灯累加</span>
+  <math display="block">
+    <mi>I</mi><mo>=</mo><msub><mi>k</mi><mi>a</mi></msub><msub><mi>I</mi><mi>a</mi></msub><mo>+</mo>
+    <munder><mo>∑</mo><mi>i</mi></munder><mrow><msub><mi>I</mi><mrow><mtext>light</mtext><mo>,</mo><mi>i</mi></mrow></msub><mo>[</mo><msub><mi>k</mi><mi>d</mi></msub><mo>(</mo><mi>n</mi><mo>·</mo><msub><mi>l</mi><mi>i</mi></msub><mo>)</mo><mo>+</mo><msub><mi>k</mi><mi>s</mi></msub><msup><mrow><mo>(</mo><mi>v</mi><mo>·</mo><msub><mi>r</mi><mi>i</mi></msub><mo>)</mo></mrow><msub><mi>n</mi><mi>s</mi></msub></msup><mo>]</mo></mrow>
+  </math>
+</div>
+
+<p class="mathnote">为省地方，这里把点积的 max(0, ·) 省略了；写程序时每个点积都要截断。下标 <var>i</var> 表示场景里可以有好几盏灯：每盏灯按同一套公式算一遍，再把结果加起来。</p>
+
+<h3>8.6.1 代一个数把三段都算一遍</h3>
+
+<p>取一个点：法向朝上 <var>n</var> = (0, 1, 0)，灯从右上方来 <var>l</var> = (0.6, 0.8, 0)，你在正上方看 <var>v</var> = (0, 1, 0)。材质：<var>k</var><sub>a</sub> = 0.3，<var>k</var><sub>d</sub> = 0.6，<var>k</var><sub>s</sub> = 0.4，<var>n</var><sub>s</sub> = 30；一盏平行光 <var>I</var><sub>light</sub> = 1，环境光强 <var>I</var><sub>a</sub> = 1。</p>
+
+<table>
+  <thead><tr><th>项目</th><th>计算</th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td>环境光</td><td><var>k</var><sub>a</sub><var>I</var><sub>a</sub> = 0.3 × 1</td><td>0.30</td></tr>
+    <tr><td>漫反射</td><td><var>k</var><sub>d</sub>(<var>n</var>·<var>l</var>)<var>I</var> = 0.6 × 0.8 × 1</td><td>0.48</td></tr>
+    <tr><td>反射方向</td><td><var>r</var> = 2(0.8)(0,1,0) − (0.6,0.8,0) = (−0.6, 0.8, 0)</td><td>—</td></tr>
+    <tr><td>镜面项</td><td><var>v</var>·<var>r</var> = 0×(−0.6)+1×0.8+0×0 = 0.8；0.8<sup>30</sup> = 0.00124；<var>k</var><sub>s</sub> × 0.00124 = 0.4 × 0.00124</td><td>≈ 0.0005</td></tr>
+    <tr><td><strong>合计</strong></td><td>0.30 + 0.48 + 0.0005</td><td><strong>≈ 0.7805</strong></td></tr>
+  </tbody>
+</table>
+
+<p>这里高光几乎为 0，因为这个点正对着光，但视线没有对上反射方向（<var>v</var> = (0,1,0) 和 <var>r</var> = (−0.6,0.8,0) 不重合）。<strong>把眼睛挪到 (0,1,0) 的左边，比如沿反射方向附近看，高光项才会亮起来。</strong> 这也说明：同一盏灯下，漫反射部分各个角度一样亮，高光只有站在特定位置才看得到。</p>
+
+<div class="callout summary">
+  <span class="tag">三个系数各管什么（考试常问「这像塑料、金属还是粉笔」）</span>
+  <ul>
+    <li><strong><var>k</var><sub>a</sub></strong>：背光面有多亮（靠环境光兜底）。</li>
+    <li><strong><var>k</var><sub>d</sub></strong>：漫反射占多少——表面有多哑。粉笔 <var>k</var><sub>d</sub> 大、<var>k</var><sub>s</sub> 小。</li>
+    <li><strong><var>k</var><sub>s</sub> 和 <var>n</var><sub>s</sub></strong>：高光强不强、尖不尖。塑料 <var>k</var><sub>s</sub> 中等、<var>n</var><sub>s</sub> 约 30；金属 <var>k</var><sub>s</sub> 很大、<var>n</var><sub>s</sub> 很大。</li>
+  </ul>
+  <p>常满足 <var>k</var><sub>d</sub> + <var>k</var><sub>s</sub> = 1：光反出去的部分，要么变成漫反射、要么变成镜面高光。注意 <var>k</var><sub>d</sub> 是材质能反多少光，<var>I</var><sub>light</sub> 是灯有多亮，两个不要混。</p>
+</div>
+
+<h3>8.6.2 动手：同一个球，换四种光源</h3>
+
+<p>下面的球用同一套材质（<var>k</var><sub>a</sub> = 0.15，<var>k</var><sub>d</sub> = 0.75，<var>k</var><sub>s</sub> = 0.5，<var>n</var><sub>s</sub> = 40），你只换「光是怎么照的」。下拉框选光源类型，拖强度、距离、截止角。读数给出球面上一个探针点的 n·l、距离衰减和三项分解。</p>
+
+<div class="demo stack">
+  <div class="controls">
+    <div class="row-label">光源类型
+      <select id="light-type">
+        <option value="ambient">环境光 Ambient</option>
+        <option value="directional" selected>平行光 Directional</option>
+        <option value="point">点光源 Point</option>
+        <option value="spot">聚光灯 Spot</option>
+      </select>
+    </div>
+    <label>光源强度 I = <span class="val" id="light-intensity-v">1.0</span>
+      <input type="range" id="light-intensity" min="0.2" max="2" step="0.1" value="1"></label>
+    <label id="light-distance-row" style="display:none">光源距离 d = <span class="val" id="light-distance-v">5.0</span>
+      <input type="range" id="light-distance" min="2" max="10" step="0.5" value="5"></label>
+    <label id="light-cutoff-row" style="display:none">截止角 θ<sub>max</sub> = <span class="val" id="light-cutoff-v">35°</span>
+      <input type="range" id="light-cutoff" min="10" max="70" step="1" value="35"></label>
+    <pre id="light-readout" class="readout"></pre>
+  </div>
+  <canvas id="light-canvas" width="420" height="420" style="width:100%;max-width:420px;height:auto"></canvas>
+</div>
+
+<p>建议按这个顺序拖一遍：先选<strong>环境光</strong>，看球变成一个没有明暗的圆盘；换<strong>平行光</strong>，球有明暗有高光，拖强度看整体变亮变暗；换<strong>点光源</strong>，拖距离看球随距离变暗（看读数里的 1/d²）；换<strong>聚光灯</strong>，把截止角从小拖到大，看光柱从一条缝慢慢张开。</p>
+
+<h2>8.7 三种明暗处理：flat、Gouraud、Phong</h2>
+
+<p>前面算的都是「<strong>一个点</strong>有多亮」。但现在屏幕上有几百万个像素，而模型是一个个三角形，每个三角形只有 <strong>3 个顶点</strong>——中间那几万像素的亮度怎么来？</p>
+
+<div class="callout intuition">
+  <span class="tag">先分清 lighting 和 shading</span>
+  <p><strong>光照 lighting</strong> 是前面算的公式：给定一个点的法向、光方向、视线、材质，算出这个点有多亮（一个数）。</p>
+  <p><strong>着色 shading</strong> 是另一件事：决定<strong>在哪些点算光照、怎么把算出来的结果铺满整个三角形</strong>。有三种做法，从省到准依次是 flat、Gouraud、Phong。</p>
+</div>
+
+<p>先有一个视觉印象：同一个低模球（由一圈圈四边形拼成，形状并不光滑），用三种做法各渲染一遍。你会立刻看出它们的差别。</p>
+
+<div class="callout key">
+  <span class="tag">动手：同一批三角形、同一盏灯，三种铺色方式</span>
+  <p>下面三个球用的是<strong>同一批三角形、同一盏灯、同一组材质</strong>。拖「纬度分段数」让球变粗糙或变光滑；拖「光源方位角」让高光在球面上移动——特别留意最粗糙的球上，<strong>Gouraud 的高光会消失或一块块跳，而 Phong 始终都有一个亮点</strong>。参数：<var>k</var><sub>a</sub> = 0.10，<var>k</var><sub>d</sub> = 0.55，<var>k</var><sub>s</sub> = 0.65。</p>
+</div>
+
+<div class="demo stack">
+  <div class="controls">
+    <label>纬度分段数（越大三角形越细）<span class="val" id="shade-lat-v">10</span>
+      <input type="range" id="shade-lat" min="4" max="24" step="1" value="10"></label>
+    <label>光源方位角 <span class="val" id="shade-light-v">30°</span>
+      <input type="range" id="shade-light" min="-80" max="80" step="2" value="30"></label>
+    <label>高光指数 <var>n</var><sub>s</sub> = <span class="val" id="shade-ns-v">40</span>
+      <input type="range" id="shade-ns" min="2" max="120" step="1" value="40"></label>
+  </div>
+  <div class="triple">
+    <figure>
+      <div class="vis-title">Flat shading</div>
+      <canvas id="flat-canvas" width="230" height="230"></canvas>
+      <figcaption>每个三角形按面法向算一次 → 一块一块的灰阶，边缘出现马赫带</figcaption>
+    </figure>
+    <figure>
+      <div class="vis-title">Gouraud shading</div>
+      <canvas id="gouraud-canvas" width="230" height="230"></canvas>
+      <figcaption>每个顶点算一次亮度，内部按重心坐标插值 → 平滑，但高光被平均掉</figcaption>
+    </figure>
+    <figure>
+      <div class="vis-title">Phong shading</div>
+      <canvas id="phong-canvas" width="230" height="230"></canvas>
+      <figcaption>每个像素插值法向、归一化后再算光照 → 高光落在面上也正确</figcaption>
+    </figure>
+  </div>
+  <pre id="shade-readout" class="readout"></pre>
+</div>
+
+<h3>8.7.1 Flat shading：一个面一个色</h3>
+
+<p>最省事的做法：每个三角形只算<strong>一次</strong>光照，用这个三角形的<strong>面法向</strong>（整个面朝哪，就是第 7 课背面剔除时用到的那个面法向），算出的亮度涂满整个三角形。</p>
+<ul>
+  <li><strong>优点</strong>：每个三角形只算一次光照，最快。</li>
+  <li><strong>缺点</strong>：相邻两个三角形颜色差一截，一眼就能看出一个个方块（叫「棱角感」）。</li>
+</ul>
+
+<div class="callout summary">
+  <span class="tag">马赫带效应 Mach band：为什么台阶看起来比实际更明显</span>
+  <p>相邻两块颜色其实只差一点点，但你在交界处常常「看到」一条并不存在的亮线或暗线。这叫<strong>马赫带效应</strong>。这是人眼的毛病：视觉系统会主动加强边缘的对比度。所以低模渲染看起来「棱棱角角」，一部分是几何太粗，一部分是眼睛在放大边缘。它不是渲染错了。</p>
+</div>
+
+<h3>8.7.2 Gouraud shading：在顶点算，内部插值</h3>
+
+<p>想让它看起来平滑，一个办法是：<strong>别让整块面一个颜色，而是让相邻的面在公共顶点处颜色一致，再在面内部慢慢过渡。</strong> Gouraud 的做法分三步：</p>
+<ol>
+  <li>每个顶点预先给一个<strong>顶点法向</strong>（通常是周围几个面的面法向平均，见 8.8.1）；</li>
+  <li>用光照公式算出每个<strong>顶点</strong>的亮度 <var>I</var><sub>0</sub>、<var>I</var><sub>1</sub>、<var>I</var><sub>2</sub>；</li>
+  <li>三角形内部每个像素的亮度，是三个顶点亮度的<strong>加权平均</strong>：</li>
+</ol>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">Gouraud：内部亮度 = 三个顶点亮度的加权平均</span>
+  <math display="block">
+    <msub><mi>I</mi><mi>P</mi></msub><mo>=</mo>
+    <msub><mi>λ</mi><mn>0</mn></msub><msub><mi>I</mi><mn>0</mn></msub><mo>+</mo>
+    <msub><mi>λ</mi><mn>1</mn></msub><msub><mi>I</mi><mn>1</mn></msub><mo>+</mo>
+    <msub><mi>λ</mi><mn>2</mn></msub><msub><mi>I</mi><mn>2</mn></msub>
+    <mspace width="1em"></mspace><mo>,</mo><mspace width="0.6em"></mspace>
+    <msub><mi>λ</mi><mn>0</mn></msub><mo>+</mo><msub><mi>λ</mi><mn>1</mn></msub><mo>+</mo><msub><mi>λ</mi><mn>2</mn></msub><mo>=</mo><mn>1</mn>
+  </math>
+</div>
+
+<p>这里的 <var>λ</var><sub>0</sub>、<var>λ</var><sub>1</sub>、<var>λ</var><sub>2</sub> 叫<strong>重心坐标</strong>，第 7 课 7.3.5 讲过：它们描述「这个像素在三角形里更靠近哪个顶点」。在顶点 0 上，<var>λ</var><sub>0</sub> = 1、其余为 0；在三角形正中央，三个都是 1/3；在边 1–2 的中点上，<var>λ</var><sub>0</sub> = 0、<var>λ</var><sub>1</sub> = <var>λ</var><sub>2</sub> = 1/2。三个数加起来总是 1，所以这个公式就是「按位置远近把三个颜色混起来」。</p>
+
+<p><strong>Gouraud 解决不了高光。</strong> 看下面这个算例（课件原题数据）：一段圆弧用三段折线近似，两个内顶点在 ±20° 位置；灯和眼睛都正上方。材质 <var>k</var><sub>a</sub> = 0，<var>k</var><sub>d</sub> = <var>k</var><sub>s</sub> = 0.5，<var>n</var><sub>s</sub> = 30。</p>
+
+<table>
+  <thead><tr><th>位置</th><th>真实亮度</th><th>flat</th><th>Gouraud</th><th>Phong（法向插值）</th></tr></thead>
+  <tbody>
+    <tr><td>顶点 −20°</td><td>0.4700</td><td>1.0000</td><td>0.4700</td><td>0.4700</td></tr>
+    <tr><td>段中点 0°（正对镜面方向）</td><td>1.0000</td><td>1.0000</td><td>0.4700</td><td>1.0000</td></tr>
+    <tr><td>顶点 +20°</td><td>0.4700</td><td>1.0000</td><td>0.4700</td><td>0.4700</td></tr>
+  </tbody>
+</table>
+
+<p>这些数怎么来的？顶点在 ±20° 时，视线与反射方向的夹角是 40°，<var>v</var>·<var>r</var> = cos 40° ≈ 0.7660，0.7660<sup>30</sup> ≈ 0.0003 几乎为 0；漫反射 <var>n</var>·<var>l</var> = cos 20° ≈ 0.9397，乘 <var>k</var><sub>d</sub> 0.5 得 0.47——所以顶点亮度是 0.47。段中点法向正好朝上，<var>n</var>·<var>l</var> = 1、<var>v</var>·<var>r</var> = 1，所以真实亮度是 0.5 + 0.5 = 1。</p>
+<ul>
+  <li><strong>flat</strong>：整块面用同一个法向（朝上），所以整段都算成 1.0。中间碰巧对，两端过亮了一倍多。</li>
+  <li><strong>Gouraud</strong>：只有两个顶点亮度 0.47 和 0.47，中点插出来还是 0.47，<strong>峰值的 1.0 丢了</strong>。不是公式错，是顶点上根本不知道中间会有一个高光。</li>
+  <li><strong>法向插值的 Phong</strong>：中点有自己的法向（朝上），逐像素重算，得到 1.0，三处都对。</li>
+</ul>
+
+<p><strong>Gouraud 总结</strong>：简单快、比 flat 真实得多；但马赫带仍然存在（只是三角形内部平滑了），而且不能正确模拟高光。</p>
+
+<h3>8.7.3 Phong shading：插值法向，逐像素算光照</h3>
+
+<p>Phong 的思路很直接：<strong>不插值亮度，插值法向</strong>。</p>
+<ol>
+  <li>每个顶点有顶点法向；</li>
+  <li>三角形内部每个像素，用重心坐标把三个顶点法向加权平均，再<strong>归一化</strong>，得到这个像素「自己的法向」；</li>
+  <li>用这个法向，对这个像素<strong>完整地跑一遍光照公式</strong>。</li>
+</ol>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">Phong shading：先插法向并归一化，再用它算每个像素</span>
+  <math display="block">
+    <mtable columnalign="right left" rowspacing="0.4em">
+      <mtr><mtd><msub><mi>n</mi><mi>P</mi></msub></mtd><mtd><mo>=</mo><mfrac><mrow><msub><mi>λ</mi><mn>0</mn></msub><msub><mi>n</mi><mn>0</mn></msub><mo>+</mo><msub><mi>λ</mi><mn>1</mn></msub><msub><mi>n</mi><mn>1</mn></msub><mo>+</mo><msub><mi>λ</mi><mn>2</mn></msub><msub><mi>n</mi><mn>2</mn></msub></mrow><mrow><mo>|</mo><msub><mi>λ</mi><mn>0</mn></msub><msub><mi>n</mi><mn>0</mn></msub><mo>+</mo><msub><mi>λ</mi><mn>1</mn></msub><msub><mi>n</mi><mn>1</mn></msub><mo>+</mo><msub><mi>λ</mi><mn>2</mn></msub><msub><mi>n</mi><mn>2</mn></msub><mo>|</mo></mrow></mfrac></mtd></mtr>
+      <mtr><mtd><msub><mi>I</mi><mi>P</mi></msub></mtd><mtd><mo>=</mo><mtext>光照公式</mtext><mo>(</mo><msub><mi>n</mi><mi>P</mi></msub><mo>,</mo><mtext>光源</mtext><mo>,</mo><mtext>材质</mtext><mo>)</mo></mtd></mtr>
+    </mtable>
+  </math>
+</div>
+
+<p><strong>优点</strong>：高光正确，平面上过渡自然；<strong>缺点</strong>：每个像素都要算一遍完整光照，比 Gouraud 贵很多（现代显卡靠大量并行核心扛下来了）。</p>
+
+<div class="callout pitfall">
+  <span class="tag">名字别混：Phong shading ≠ Phong reflection model</span>
+  <p><strong>Phong 反射模型</strong>（8.6 节）是「环境 + 漫反射 + 镜面」这条算式；<strong>Phong shading</strong>（这里）是「每个像素插值法向再算光照」的铺色方式。两者是两回事：你可以在 Phong shading 里用 Blinn 的镜面公式。只是习惯上大家总把它们配在一起，考试要分清楚问的是哪一个。</p>
+</div>
+
+<h3>8.7.4 三种做法对照</h3>
+
+<table>
+  <thead><tr><th>做法</th><th>光照算在哪</th><th>内部插值什么</th><th>高光的缺点</th><th>开销</th></tr></thead>
+  <tbody>
+    <tr><td>flat</td><td>每个三角形一次（面法向）</td><td>不插值，整块同色</td><td>只有面法向正好对准时才亮，一整块亮 </td><td>最低</td></tr>
+    <tr><td>Gouraud</td><td>每个顶点一次</td><td>亮度 <var>I</var></td><td>落在三角形内部的高光被平均掉</td><td>低</td></tr>
+    <tr><td>Phong shading</td><td>每个像素一次（插值法向）</td><td>法向 <var>n</var>，再归一化</td><td>正确，无此问题</td><td>高</td></tr>
+  </tbody>
+</table>
+
+<p class="mathnote">老师课件里还提过一个更粗的「constant shading」：整个物体一个色，连面与面之间的区别都没有。平时说的三种就是 flat / Gouraud / Phong。</p>
+
+<h3>8.7.5 为什么法向插值后要重新归一化</h3>
+
+<p>三个单位向量按权重加起来，长度通常<strong>小于 1</strong>。比如两个相差 60° 的单位向量平均一下，长度只有 cos 30° ≈ 0.866。法向长度不是 1，算出来的 <var>n</var>·<var>l</var> 就会比真正的余弦小 13%，整个面会<strong>偏暗</strong>。所以插值出法向后必须除以它的长度（公式里的分母），变回单位向量再拿去点乘。</p>
+
+<h2>8.8 写进程序：法向从哪来、代码怎么写</h2>
+
+<h3>8.8.1 顶点法向从哪来</h3>
+
+<p>Gouraud 和 Phong 都需要每个顶点先有一个法向。两个来源：</p>
+<ul>
+  <li><strong>模型文件直接给</strong>：OBJ 格式用 <code>vn x y z</code> 列出法向，面的写法 <code>f v0/t0/n0 ...</code> 里最后那个数就是法向表的编号。课件原例：
+    <pre><code>vn  0.0000  1.0000  0.0000
+vn  0.0000  0.0000  1.0000
+vn -1.0000  0.0000  0.0000
+vn  0.0000 -1.0000  0.0000
+vn  1.0000  0.0000  1.0000
+vn  0.0000  0.0000 -1.0000
+f 1/1/1 5/2/1 7/3/1 3/4/1</code></pre></li>
+  <li><strong>自己算平滑顶点法向</strong>：一个顶点被周围若干个三角形共用，每个三角形有一个面法向；平滑顶点法向就是把这些面法向做<strong>加权平均</strong>。先定义每个三角形的两个量：
+    <ul>
+      <li><strong>面法向（未归一化叉积）</strong> <math class="inline"><msub><mi>N</mi><mi>j</mi></msub><mo>=</mo><mo>(</mo><msub><mi>v</mi><mn>1</mn></msub><mo>−</mo><msub><mi>v</mi><mn>0</mn></msub><mo>)</mo><mo>×</mo><mo>(</mo><msub><mi>v</mi><mn>2</mn></msub><mo>−</mo><msub><mi>v</mi><mn>0</mn></msub><mo>)</mo></math>，长度 <math class="inline"><mo>|</mo><msub><mi>N</mi><mi>j</mi></msub><mo>|</mo><mo>=</mo><mn>2</mn><msub><mi>S</mi><mi>j</mi></msub></math>，<math class="inline"><msub><mi>S</mi><mi>j</mi></msub></math> 是面积；</li>
+      <li><strong>单位面法向</strong> <math class="inline"><msub><mi>n</mi><mi>j</mi></msub><mo>=</mo><msub><mi>N</mi><mi>j</mi></msub><mo>/</mo><mo>|</mo><msub><mi>N</mi><mi>j</mi></msub><mo>|</mo></math>，只保留方向、丢掉了面积信息。</li>
+    </ul>
+    通用的加权平均（权重 <math class="inline"><msub><mi>w</mi><mi>j</mi></msub></math> 由你选）：
+    <div class="mathblock">
+      <math display="block">
+        <msub><mi>n</mi><mi>v</mi></msub><mo>=</mo><mfrac><mrow><mo>∑</mo><msub><mi>w</mi><mi>j</mi></msub><msub><mi>N</mi><mi>j</mi></msub></mrow><mrow><mo>|</mo><mo>∑</mo><msub><mi>w</mi><mi>j</mi></msub><msub><mi>N</mi><mi>j</mi></msub><mo>|</mo></mrow></mfrac>
+      </math>
+    </div>
+    取什么权重决定「大面小面各说多少」。下表把常见三种写法摆出来，<strong>对/错</strong>直接标在每个式子旁边：
+    <div style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table style="min-width:640px">
+      <thead><tr><th>写法</th><th>公式</th><th>实际权重</th><th>结论</th></tr></thead>
+      <tbody>
+        <tr><td>未归一化叉积直接相加，最后归一化</td><td><math class="inline"><msub><mi>n</mi><mi>v</mi></msub><mo>=</mo><mfrac><mrow><mo>∑</mo><msub><mi>N</mi><mi>j</mi></msub></mrow><mrow><mo>|</mo><mo>∑</mo><msub><mi>N</mi><mi>j</mi></msub><mo>|</mo></mrow></mfrac></math></td><td>∝ 面积 <math class="inline"><msub><mi>S</mi><mi>j</mi></msub></math></td><td><strong>✓ 正确（推荐）</strong>：面积加权，大面贡献大，符合几何直觉</td></tr>
+        <tr><td>先归一化，再按面积加权，最后归一化</td><td><math class="inline"><msub><mi>n</mi><mi>v</mi></msub><mo>=</mo><mfrac><mrow><mo>∑</mo><msub><mi>S</mi><mi>j</mi></msub><msub><mi>n</mi><mi>j</mi></msub></mrow><mrow><mo>|</mo><mo>∑</mo><msub><mi>S</mi><mi>j</mi></msub><msub><mi>n</mi><mi>j</mi></msub><mo>|</mo></mrow></mfrac></math></td><td>∝ 面积 <math class="inline"><msub><mi>S</mi><mi>j</mi></msub></math></td><td><strong>✓ 正确</strong>：和上一行数学上完全等价（<math class="inline"><msub><mi>N</mi><mi>j</mi></msub><mo>=</mo><mn>2</mn><msub><mi>S</mi><mi>j</mi></msub><msub><mi>n</mi><mi>j</mi></msub></math>，差常数 2 在归一化时约掉）</td></tr>
+        <tr><td>先归一化，然后等权相加</td><td><math class="inline"><msub><mi>n</mi><mi>v</mi></msub><mo>=</mo><mfrac><mrow><mo>∑</mo><msub><mi>n</mi><mi>j</mi></msub></mrow><mrow><mo>|</mo><mo>∑</mo><msub><mi>n</mi><mi>j</mi></msub><mo>|</mo></mrow></mfrac></math></td><td>每个面一样 <math class="inline"><mn>1</mn></math></td><td><strong>△ 可用但不理想</strong>：均匀加权，大面小面权重相同，会把尖角磨圆</td></tr>
+        <tr><td>未归一化叉积再乘面积（把面积加了两遍）</td><td><math class="inline"><msub><mi>n</mi><mi>v</mi></msub><mo>=</mo><mfrac><mrow><mo>∑</mo><msub><mi>S</mi><mi>j</mi></msub><msub><mi>N</mi><mi>j</mi></msub></mrow><mrow><mo>|</mo><mo>∑</mo><msub><mi>S</mi><mi>j</mi></msub><msub><mi>N</mi><mi>j</mi></msub><mo>|</mo></mrow></mfrac></math></td><td>面积²加权</td><td><strong>✗ 错</strong>：面积平方加权（<math class="inline"><msub><mi>w</mi><mi>j</mi></msub><mo>∝</mo><msub><mi>S</mi><mi>j</mi></msub></math> 对 <math class="inline"><msub><mi>N</mi><mi>j</mi></msub></math>），一个面会盖住一片</td></tr>
+      </tbody>
+    </table></div>
+    <strong>数字例子</strong>：一个顶点被两个三角形共用，面积 <math class="inline"><msub><mi>S</mi><mn>1</mn></msub><mo>=</mo><mn>4</mn></math>、<math class="inline"><msub><mi>S</mi><mn>2</mn></msub><mo>=</mo><mn>1</mn></math>，单位面法向分别是 <math class="inline"><msub><mi>n</mi><mn>1</mn></msub><mo>=</mo><mo>(</mo><mn>1</mn><mo>,</mo><mn>0</mn><mo>,</mo><mn>0</mn><mo>)</mo></math>、<math class="inline"><msub><mi>n</mi><mn>2</mn></msub><mo>=</mo><mo>(</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>,</mo><mn>0</mn><mo>)</mo></math>。那么未归一化叉积 <math class="inline"><msub><mi>N</mi><mn>1</mn></msub><mo>=</mo><mn>2</mn><msub><mi>S</mi><mn>1</mn></msub><msub><mi>n</mi><mn>1</mn></msub><mo>=</mo><mo>(</mo><mn>8</mn><mo>,</mo><mn>0</mn><mo>,</mo><mn>0</mn><mo>)</mo></math>，<math class="inline"><msub><mi>N</mi><mn>2</mn></msub><mo>=</mo><mo>(</mo><mn>0</mn><mo>,</mo><mn>2</mn><mo>,</mo><mn>0</mn><mo>)</mo></math>。三种算法：
+    <ul>
+      <li><strong>✓ 正确（面积加权）</strong>：<math class="inline"><msub><mi>N</mi><mn>1</mn></msub><mo>+</mo><msub><mi>N</mi><mn>2</mn></msub><mo>=</mo><mo>(</mo><mn>8</mn><mo>,</mo><mn>2</mn><mo>,</mo><mn>0</mn><mo>)</mo></math>，归一化 → <strong>(0.970, 0.243, 0)</strong>（角度约 14.0°，明显偏向面积大的第一个面）；</li>
+      <li><strong>△ 均匀加权</strong>：<math class="inline"><msub><mi>n</mi><mn>1</mn></msub><mo>+</mo><msub><mi>n</mi><mn>2</mn></msub><mo>=</mo><mo>(</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo>,</mo><mn>0</mn><mo>)</mo></math> → (0.707, 0.707, 0)（45°，两面各说一半）；</li>
+      <li><strong>✗ 面积平方加权</strong>：<math class="inline"><msub><mi>S</mi><mn>1</mn></msub><msub><mi>N</mi><mn>1</mn></msub><mo>+</mo><msub><mi>S</mi><mn>2</mn></msub><msub><mi>N</mi><mn>2</mn></msub><mo>=</mo><mo>(</mo><mn>32</mn><mo>,</mo><mn>2</mn><mo>,</mo><mn>0</mn><mo>)</mo></math> → (0.998, 0.062, 0)（3.6°，几乎只剩第一个面）。</li>
+    </ul>
+    <p class="mathnote" style="margin-top:8px">一句话记忆：<strong>未归一化的叉积里已经藏着面积，直接加再归一化就对；归一化后面法向只剩方向，要把面积乘回去（✓）；别再拿叉积乘面积（✗ 面积平方）。</strong></p>
+  </li>
+</ul>
+
+<p>课件还给了材质文件（MTL）的字段，正好对应公式里的系数：</p>
+<pre><code>Ka 1.000000 1.000000 1.000000     # 环境光颜色，三个数 = RGB
+Kd 0.800000 0.582192 0.154415     # 漫反射颜色
+Ks 0.500000 0.500000 0.500000     # 高光颜色
+# 通常还有 Ns（高光指数 n_s）</code></pre>
+<p>注意这里 Ka / Kd / Ks 是<strong>三个数</strong>（RGB 三个通道各一个），不是前面公式里的单个标量。这就是 8.4.4 讲的三通道版本落到文件格式里的样子。</p>
+
+<h3>8.8.2 光照是「局部」的：它不知道阴影</h3>
+
+<p>这一课算出来的亮度，只看了这个点自己的法向、灯、材质，<strong>完全不知道别的物体有没有挡住光</strong>。所以叫<strong>局部光照 local illumination</strong>：一堵墙后面有一个球，用本课公式算，球照样是亮的——因为公式里没有「检查光能不能到达」这一步。阴影和物体之间互相反射造成的颜色（比如红地毯映在白墙上），都要靠后面的阴影技术或全局光照来补。这不是本课的错，是有意为之的简化。</p>
+
+<h3>8.8.3 法向怎么变换：逆转置矩阵</h3>
+
+<p>顶点可以用模型矩阵 <var>M</var> 从模型空间变到世界空间：<var>p</var><sub>世界</sub> = <var>M</var> · <var>p</var><sub>模型</sub>。那法向能不能也乘 <var>M</var>？</p>
+<p><strong>不行，除非 <var>M</var> 只有旋转和平移。</strong> 法向的定义是「垂直于表面」。如果 <var>M</var> 里有缩放（比如把球压扁成椭球，x 方向拉两倍、y 方向不动），原本垂直于表面的向量乘 <var>M</var> 后就不再垂直了。举个二维例子：一条 45° 的斜线法向是 (1,−1)；把它沿 x 拉长两倍，斜线变缓，法向乘 <var>M</var> 得到 (2,−1)，但真正的新法向是 (1,−2)——方向完全不一样。</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">法向的变换矩阵：模型矩阵的逆转置（再归一化）</span>
+  <math display="block">
+    <msub><mi>n</mi><mtext>世界</mtext></msub><mo>=</mo>
+    <msup><mrow><mo>(</mo><msup><mi>M</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mo>)</mo></mrow><mi>T</mi></msup><msub><mi>n</mi><mtext>模型</mtext></msub>
+    <mspace width="1.6em"></mspace><mtext>（然后归一化）</mtext>
+  </math>
+</div>
+
+<p>含义：先求 <var>M</var> 的逆矩阵（把坐标变回去的那个矩阵），再转置（行列互换）。只含旋转时，逆矩阵等于转置矩阵，所以逆转置就等于原来的 <var>M</var>——这就是「纯旋转下法向直接乘 <var>M</var> 就对」的原因。</p>
+
+<pre><code>// 法向矩阵：模型矩阵的逆转置（只对方向向量作用，取左上 3×3）
+Mat3 normalMatrix(const Mat4&amp; M) {
+    Mat3 A = upperLeft3x3(M);
+    return transpose(inverse(A));   // 有缩放时必须这样
+}
+Vec3 nWorld = normalize(normalMatrix(M) * nModel);</code></pre>
+
+<h3>8.8.4 光照公式的 C++ 实现</h3>
+
+<pre><code>struct Vec3 { float x, y, z; };
+Vec3 add(Vec3 a, Vec3 b) { return {a.x+b.x, a.y+b.y, a.z+b.z}; }
+Vec3 sub(Vec3 a, Vec3 b) { return {a.x-b.x, a.y-b.y, a.z-b.z}; }
+Vec3 mul(Vec3 a, float s) { return {a.x*s, a.y*s, a.z*s}; }
+float dot(Vec3 a, Vec3 b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
+Vec3 normalize(Vec3 a) {
+    float l = std::sqrt(dot(a, a));
+    return l == 0.0f ? Vec3{0,0,0} : mul(a, 1.0f / l);
+}
+Vec3 reflect(Vec3 l, Vec3 n) { return sub(mul(n, 2.0f * dot(n, l)), l); } // 2(n·l)n − l
+
+// 单点 Phong 光照（单光源、标量亮度）。所有向量同一世界坐标、单位化
+float phong(Vec3 p, Vec3 n, Vec3 lightPos, Vec3 eye,
+            float ka, float kd, float ks, float ns, float I) {
+    n = normalize(n);
+    Vec3 l = normalize(sub(lightPos, p));   // 表面点 → 光源
+    Vec3 v = normalize(sub(eye, p));        // 表面点 → 眼睛
+    if (dot(n, l) &lt; 0.0f) return ka;        // 背面：只剩环境光
+    float diffuse = kd * dot(n, l);
+    Vec3 r = reflect(l, n);
+    float specular = (dot(v, r) &gt; 0.0f) ? ks * std::pow(dot(v, r), ns) : 0.0f;
+    return ka + I * (diffuse + specular);
+}
+
+// Blinn-Phong 的镜面项：不算 reflect，用半程向量；指数 nb 约 4 倍 ns
+float blinnSpec(Vec3 n, Vec3 l, Vec3 v, float ks, float nb) {
+    Vec3 h = normalize(add(l, v));
+    float c = std::max(0.0f, dot(n, h));
+    return ks * std::pow(c, nb);
+}</code></pre>
+
+<p>对照公式看几处：<code>sub(lightPos, p)</code> 是灯的位置减表面点，正好是「表面点指向灯」，再归一化就是 <var>l</var>；<code>sub(eye, p)</code> 同理得 <var>v</var>。<code>if (dot(n,l)&lt;0) return ka;</code> 实现的就是「背面只剩环境光」；<code>std::pow(dot(v,r), ns)</code> 是 <var>n</var><sub>s</sub> 次方。</p>
+
+<h3>8.8.5 把三种明暗处理写进光栅器</h3>
+
+<p>下面的函数接收一个三角形（三个顶点的位置、法向、屏幕坐标），对三角形覆盖的每个像素算出亮度。它把 flat、Gouraud、Phong 用同一个 <code>mode</code> 切换，方便对照着看差别在哪几行。</p>
+
+<pre><code>struct Material { float ka, kd, ks, ns; };
+struct Light { Vec3 dir; float I; };          // 平行光：方向 + 强度
+enum class Shading { Flat, Gouraud, Phong };
+struct Vert { Vec3 p, n; float sx, sy; };     // 世界位置、顶点法向、屏幕坐标
+
+void shadeTriangle(const Vert&amp; a, const Vert&amp; b, const Vert&amp; c,
+                   const Material&amp; mat, const Light&amp; L, Vec3 eye,
+                   Shading mode, int W, int H, std::vector&lt;float&gt;&amp; out) {
+    // 1. 屏幕包围盒：只检查可能覆盖到的像素
+    int x0 = std::max(0, (int)std::floor(std::min({a.sx,b.sx,c.sx})));
+    int x1 = std::min(W-1, (int)std::ceil (std::max({a.sx,b.sx,c.sx})));
+    int y0 = std::max(0, (int)std::floor(std::min({a.sy,b.sy,c.sy})));
+    int y1 = std::min(H-1, (int)std::ceil (std::max({a.sy,b.sy,c.sy})));
+    float area = (b.sx-a.sx)*(c.sy-a.sy) - (b.sy-a.sy)*(c.sx-a.sx);
+    if (std::fabs(area) &lt; 1e-9f) return;
+
+    // 2. 三种模式各自在哪些点算光照
+    Vec3 faceN = normalize({ (b.p.y-a.p.y)*(c.p.z-a.p.z) - (b.p.z-a.p.z)*(c.p.y-a.p.y),
+                             (b.p.z-a.p.z)*(c.p.x-a.p.x) - (b.p.x-a.p.x)*(c.p.z-a.p.z),
+                             (b.p.x-a.p.x)*(c.p.y-a.p.y) - (b.p.y-a.p.y)*(c.p.x-a.p.x) });
+    Vec3 mid = mul({a.p.x+b.p.x+c.p.x, a.p.y+b.p.y+c.p.y, a.p.z+b.p.z+c.p.z}, 1.f/3.f);
+    Vec3 lf = normalize(L.dir), vf = normalize(sub(eye, mid));
+    float flatI = lightAt(faceN, lf, vf, mat, L.I);             // flat：整面一个值
+
+    float i0 = lightAt(a.n, lf, normalize(sub(eye, a.p)), mat, L.I); // Gouraud：三个顶点各算一次
+    float i1 = lightAt(b.n, lf, normalize(sub(eye, b.p)), mat, L.I);
+    float i2 = lightAt(c.n, lf, normalize(sub(eye, c.p)), mat, L.I);
+
+    for (int y = y0; y &lt;= y1; ++y) {
+        for (int x = x0; x &lt;= x1; ++x) {
+            float px = x + 0.5f, py = y + 0.5f;               // 像素中心
+            float l0 = ((b.sx-px)*(c.sy-py) - (b.sy-py)*(c.sx-px)) / area;  // 重心坐标
+            float l1 = ((c.sx-px)*(a.sy-py) - (c.sy-py)*(a.sx-px)) / area;
+            float l2 = 1.f - l0 - l1;
+            if (l0 &lt; 0.f || l1 &lt; 0.f || l2 &lt; 0.f) continue;   // 不在三角形内
+
+            float lum;
+            if (mode == Shading::Flat) {
+                lum = flatI;
+            } else if (mode == Shading::Gouraud) {
+                lum = l0*i0 + l1*i1 + l2*i2;                  // 插亮度
+            } else {
+                Vec3 n = normalize({ l0*a.n.x + l1*b.n.x + l2*c.n.x,   // 插法向
+                                     l0*a.n.y + l1*b.n.y + l2*c.n.y,
+                                     l0*a.n.z + l1*b.n.z + l2*c.n.z });
+                lum = lightAt(n, lf, normalize(sub(eye, {px, py, 0})), mat, L.I); // 逐像素算
+            }
+            out[y*W + x] = std::min(1.f, std::max(0.f, lum));
+        }
+    }
+}
+// lightAt(n,l,v,m,I) = m.ka + I*(m.kd*max(0,n·l) + m.ks*(max(0,v·reflect(l,n)))^m.ns)</code></pre>
+
+<div class="callout pitfall">
+  <span class="tag">为了看清结构做的简化（真写渲染器要补）</span>
+  <ul>
+    <li><strong>没有深度缓冲</strong>：三角形重叠时会互相盖住。正式用时把第 7 课的深度比较加进像素循环。</li>
+    <li><strong>Phong 的 <var>v</var> 用屏幕坐标近似</strong>：正式实现要把像素反投影回世界坐标，再算 eye − p。</li>
+    <li><strong>光方向没按像素重算</strong>：平行光不用；点光源要逐像素算 lightPos − p，并乘 1/d²。</li>
+    <li><strong>没有透视校正</strong>：λ 直接用了屏幕重心坐标。透视投影下要按下一节 8.9 修正。</li>
+    <li><strong>没有颜色</strong>：只算一个标量亮度，要颜色就按 8.4.4 做三份。</li>
+  </ul>
+</div>
+
+<h3>8.8.6 常见症状速查</h3>
+
+<table>
+  <thead><tr><th>看到的症状</th><th>最可能的原因</th><th>怎么修</th></tr></thead>
+  <tbody>
+    <tr><td>整个物体全黑</td><td>法向与灯不在同一空间；或法向朝里</td><td>统一空间；法向用逆转置变换；检查 n·l 符号</td></tr>
+    <tr><td>背面反而发亮</td><td>忘了 max(0, n·l)</td><td>加截断；背面只剩环境光</td></tr>
+    <tr><td>整体偏亮或偏暗</td><td>n 或 l 没归一化；插值后的法向没归一化</td><td>点积前 normalize</td></tr>
+    <tr><td>高光糊成一片、太宽</td><td>把 Phong 的 n_s 直接当 Blinn 的指数（n·h 衰减更慢）；或 n_s 本身太小；或 h 没归一化</td><td>Blinn 用 n_b ≈ 4n_s；h 单位化</td></tr>
+    <tr><td>高光位置不对</td><td>反射方向符号写反</td><td>r = 2(n·l)n − l；用 (0.6,0.8,0) 自检得 (−0.6,0.8,0)</td></tr>
+    <tr><td>球像一块块多面体</td><td>flat shading + 马赫带</td><td>换 Gouraud / Phong，或细分三角形</td></tr>
+    <tr><td>Gouraud 球没高光</td><td>高光落在三角形中间，顶点亮度里没有信息</td><td>换 Phong shading</td></tr>
+    <tr><td>点光源照不远</td><td>1/d² 衰减太狠</td><td>调大强度、限制范围，或带常数项衰减</td></tr>
+  </tbody>
+</table>
+
+<h2>8.9 透视投影下：插值必须做透视校正</h2>
+
+<p>Gouraud 插亮度、Phong 插法向，都是在屏幕上做<strong>线性插值</strong>（用 λ 加权平均）。这在正交投影下是对的，但<strong>透视投影下是错的</strong>。</p>
+
+<p>原因第 7 课 7.9 推过：透视投影会把远处压小，屏幕上等距的两个点，在三维里其实不等距（远处那段在三维里更长）。所以屏幕上线性变化的只有 <code>1/Z</code> 和 <code>a/Z</code> 这两类量（<code>Z</code> 是到相机的轴向深度），而不是属性 <code>a</code> 本身。要让屏幕上的插值结果正确，需要把属性先除以深度再插，最后再除回：</p>
+
+<div class="mathblock keybox">
+  <span class="mathlabel">透视校正插值：先对 a/w 和 1/w 做屏幕线性插值，再相除</span>
+  <math display="block">
+    <msub><mi>a</mi><mi>P</mi></msub><mo>=</mo>
+    <mfrac>
+      <mrow>
+        <msub><mi>λ</mi><mn>0</mn></msub><mfrac><msub><mi>a</mi><mn>0</mn></msub><msub><mi>w</mi><mn>0</mn></msub></mfrac>
+        <mo>+</mo>
+        <msub><mi>λ</mi><mn>1</mn></msub><mfrac><msub><mi>a</mi><mn>1</mn></msub><msub><mi>w</mi><mn>1</mn></msub></mfrac>
+        <mo>+</mo>
+        <msub><mi>λ</mi><mn>2</mn></msub><mfrac><msub><mi>a</mi><mn>2</mn></msub><msub><mi>w</mi><mn>2</mn></msub></mfrac>
+      </mrow>
+      <mrow>
+        <mfrac><msub><mi>λ</mi><mn>0</mn></msub><msub><mi>w</mi><mn>0</mn></msub></mfrac>
+        <mo>+</mo>
+        <mfrac><msub><mi>λ</mi><mn>1</mn></msub><msub><mi>w</mi><mn>1</mn></msub></mfrac>
+        <mo>+</mo>
+        <mfrac><msub><mi>λ</mi><mn>2</mn></msub><msub><mi>w</mi><mn>2</mn></msub></mfrac>
+      </mrow>
+    </mfrac>
+    <mspace width="1em"></mspace><mo>,</mo><mspace width="0.6em"></mspace>
+    <msub><mi>w</mi><mi>i</mi></msub><mo>=</mo><msub><mi>Z</mi><mi>i</mi></msub>
+  </math>
+</div>
+
+<p class="mathnote">符号解释：<var>λ</var><sub>i</sub> 是屏幕上的重心坐标（边函数直接算出来的那个，8.7.2 用过）；<var>a</var><sub>i</sub> 是三个顶点各自的属性（亮度、法向分量、颜色、纹理坐标都行）；<var>w</var><sub>i</sub> 是第 4 课投影变换里出现的那个 <code>w</code>，等于顶点到相机的深度 <var>Z</var><sub>i</sub>。</p>
+
+<p>把公式读成人话：<strong>分母</strong>是用 <var>λ</var> 对 <code>1/w</code> 做一次普通加权平均，<strong>分子</strong>是用 <var>λ</var> 对 <code>a/w</code> 做一次普通加权平均，最后<strong>分子除以分母</strong>。注意这里 <code>w</code> 是第 4 课透视投影矩阵算出来的齐次分量（它等于正的轴向深度 <var>Z</var>），不是屏幕坐标，也不是第 7 课的 <code>z_ndc</code>。正交投影下 <code>w</code> 恒等于 1，公式退化成普通线性插值；需要校正的是透视投影，因为 <code>w</code> 随深度变化。</p>
+
+<div class="callout exam">
+  <span class="tag">算例：直接插和校正插差多少</span>
+  <p>屏幕重心 λ = (0.5, 0.25, 0.25)，三个顶点的深度 <var>w</var> = (1, 2, 4)，属性 <var>a</var> = (1, 2, 3)。</p>
+  <ul>
+    <li><strong>直接插</strong>：0.5×1 + 0.25×2 + 0.25×3 = <strong>1.7500</strong></li>
+    <li><strong>透视校正</strong>：分母 = 0.5/1 + 0.25/2 + 0.25/4 = 0.6875；分子 = 0.5×1/1 + 0.25×2/2 + 0.25×3/4 = 0.9375；结果 = 0.9375 ÷ 0.6875 = <strong>1.3636</strong></li>
+    <li>差了 0.3864，约 <strong>28.3%</strong>。</li>
+  </ul>
+  <p>这也解释了为什么直接插会让纹理「近处被拉长、远处被压扁」，像贴纸被揉皱了。</p>
+</div>
+
+<div class="callout key">
+  <span class="tag">动手：拖 w 和 a 看两种插值差多少</span>
+  <p>固定 λ = (0.5, 0.25, 0.25)、<var>a</var><sub>0</sub> = 1。拖 <var>w</var><sub>1</sub> 改变三个顶点的深度（令 <var>w</var><sub>2</sub> = 2<var>w</var><sub>1</sub>），拖 <var>a</var><sub>1</sub> 改变属性（令 <var>a</var><sub>2</sub> = <var>a</var><sub>1</sub> + 1）。当 <var>w</var> 全部相等（即 <var>w</var><sub>1</sub> = 1，此时三者都是 1）两种插值给出相同结果——这对应正交投影；<var>w</var> 差别越大，两个结果分得越开。</p>
+</div>
+
+<div class="demo">
+  <div class="controls">
+    <label><var>w</var><sub>1</sub>（同时令 <var>w</var><sub>2</sub> = 2<var>w</var><sub>1</sub>）= <span class="val" id="persp8-wv">2.0</span>
+      <input type="range" id="persp8-w" min="1" max="8" step="0.5" value="2"></label>
+    <label><var>a</var><sub>1</sub>（同时令 <var>a</var><sub>2</sub> = <var>a</var><sub>1</sub> + 1）= <span class="val" id="persp8-av">2.0</span>
+      <input type="range" id="persp8-a" min="0" max="5" step="0.5" value="2"></label>
+    <pre id="persp8-readout" class="readout"></pre>
+  </div>
+</div>
+
+<div class="callout pitfall">
+  <span class="tag">两个容易出错的细节</span>
+  <ol>
+    <li><strong>w 是齐次分量</strong>（第 4 课投影时那个 w），等于正的轴向深度；不是 z_ndc，也不是屏幕坐标。</li>
+    <li><strong>法向插值完必须重新归一化</strong>（同 8.7.5）：不归一化会让光照偏暗。</li>
+  </ol>
+</div>
+
+<h2>8.10 选读：屏幕上的 gamma，为什么 0.48 不等于 122</h2>
+
+<p>前面算出的 0.48 是「线性光强」：它正比于屏幕实际发出的光的能量。但大多数显示器不是把输入的字节值直接当发光亮度，而是先做一次近似幂函数变换：输入 0.5，实际发光约 0.5<sup>2.2</sup> ≈ 0.22。这个指数 2.2 叫 <strong>gamma</strong>。</p>
+<p>所以如果你直接把 0.48 乘 255 得 122 写进帧缓冲，屏幕实际发光只有约 0.48<sup>2.2</sup> ≈ 0.20，比你想的暗得多。反过来，要让屏幕上看起来是「0.48 的亮度」，写入的字节值应该约为 0.48<sup>1/2.2</sup> ≈ 0.72（相当于 183）。</p>
+<p>正确做法：<strong>光照全程在线性空间算 → 最后写屏前做一次 gamma 编码（或 sRGB 编码）→ 写帧缓冲</strong>；读取纹理图片时先反 gamma 回线性空间再参与计算。本课为了和笔记、课件的数字一致，仍然说 0.48 × 255 ≈ 122，那是在讲「线性亮度对应的灰阶」；实际显示要编码。考试如果问到，知道 gamma 存在、光照要在<strong>线性空间</strong>算、输出前要编码即可。</p>
+
+<h2>8.11 本课小结</h2>
+
+<ol>
+  <li><strong>亮度 = 环境 + 漫反射 + 镜面</strong>，三段分别算、最后相加（8.4 环境项与漫反射、8.5 高光、8.6 合成）；每一项都乘在这个点自己的法向上。</li>
+  <li><strong>四种光源</strong>：环境光（均匀、不依赖位置）、平行光（方向固定、不衰减）、点光源（全方向、1/d²）、聚光灯（主轴 + 截止角）。</li>
+  <li><strong>漫反射</strong>是 <var>k</var><sub>d</sub>(<var>n</var>·<var>l</var>)<var>I</var>，(<var>n</var>·<var>l</var>) 就是 cos θ；θ&gt;90° 要截成 0；它和视线无关。</li>
+  <li><strong>镜面反射</strong>是 <var>k</var><sub>s</sub>(<var>v</var>·<var>r</var>)<sup><var>n</var><sub>s</sub></sup><var>I</var>，<var>r</var>=2(<var>n</var>·<var>l</var>)<var>n</var>−<var>l</var>；<var>n</var><sub>s</sub> 越大高光越尖（<var>n</var><sub>s</sub>=200 偏 10° 只剩 5%）。</li>
+  <li><strong>Blinn-Phong</strong> 用 <var>h</var>=(<var>l</var>+<var>v</var>)/|<var>l</var>+<var>v</var>| 和 (<var>n</var>·<var>h</var>)<sup><var>n</var><sub>b</sub></sup>，省一次反射计算；<var>n</var><sub>b</sub> 要比 <var>n</var><sub>s</sub> 大约 4–5 倍（常取 4 倍）。</li>
+  <li><strong>flat / Gouraud / Phong</strong> 的区别是「光照算在面、顶点还是像素」；Gouraud 插的是亮度，所以救不了顶点之间的高光。</li>
+  <li><strong>马赫带</strong>是视觉系统增强边缘对比造成的，不是渲染错了。</li>
+  <li><strong>属性插值必须透视校正</strong>：<var>a</var><sub>P</sub> = Σλ<sub>i</sub><var>a</var><sub>i</sub>/<var>w</var><sub>i</sub> ÷ Σλ<sub>i</sub>/<var>w</var><sub>i</sub>；直接插值在 <var>w</var>=(1,2,4) 的例子里差 28.3%。</li>
+  <li><strong>法向插值后要重新归一化</strong>，否则光照偏暗。</li>
+  <li><strong>系数与强度是两回事</strong>：<var>k</var> 是材质，<var>I</var> 是光源。</li>
+  <li><strong>法向变换用逆转置矩阵</strong>；纯旋转下才等于原矩阵。</li>
+  <li><strong>颜色是三个通道</strong>：RGB 各算一遍；镜面高光一般用光的颜色而不是材质漫反射颜色；光强是线性值，出屏前才做 gamma 编码。</li>
+</ol>
+
+<h2>8.12 考点速查表</h2>
+
+<table>
+  <thead><tr><th>问题</th><th>答题要点（考场直接写）</th></tr></thead>
+  <tbody>
+    <tr><td>光照模型要解决什么问题？</td><td>给定表面点、光源、材质，算出这个点看起来多亮；它是「局部」的，不考虑其它物体的遮挡与反射。</td></tr>
+    <tr><td>四种光源的区别？</td><td>环境光：各方向均匀、与位置无关；平行光：方向固定、无距离衰减；点光源：全方向、按 1/d² 衰减；聚光灯：有主轴和截止角，锥外为 0。</td></tr>
+    <tr><td>漫反射为什么有 cos θ？</td><td>同一束光斜照时摊在 1/cos θ 倍大的面积上，单位面积能量乘 cos θ；而 cos θ = n·l。</td></tr>
+    <tr><td>漫反射和视线有关吗？</td><td>无关。哑光表面从任何角度看亮度一样，这是它和镜面反射的本质区别。</td></tr>
+    <tr><td>镜面项为什么用 (v·r)^ns？</td><td>v 与反射方向 r 的夹角越小越亮，指数 ns 控制衰减快慢；ns 越大高光越窄越亮。</td></tr>
+    <tr><td>r 怎么算？</td><td>r = 2(n·l)n − l（l 关于 n 的镜像）。</td></tr>
+    <tr><td>Phong 与 Blinn-Phong 的差别？</td><td>Phong 比 v·r；Blinn 比 n·h，h = (l+v)/|l+v|，省掉反射计算，指数要放大 4–5 倍（常用 nb≈4ns）。</td></tr>
+    <tr><td>ka, kd, ks 各管什么？</td><td>ka 背光面亮度、kd 漫反射比重、ks 高光强度；常满足 kd+ks=1。</td></tr>
+    <tr><td>flat / Gouraud / Phong 的区别？</td><td>分别按面法向算一次并整面涂色、按顶点算亮度再插值、按像素插法向（归一化）再算光照。</td></tr>
+    <tr><td>Gouraud 为什么模拟不了高光？</td><td>高光只出现在两个顶点之间时，顶点亮度里没有这个信息，线性插值也插不出来。</td></tr>
+    <tr><td>马赫带是什么？</td><td>相邻色阶边界处人眼看到并不存在的亮/暗条纹，是视觉系统增强边缘对比造成的。</td></tr>
+    <tr><td>属性插值为什么必须透视校正？</td><td>屏幕空间线性只对 1/z 成立；直接插属性会在近处拉长、远处压缩，必须用 Σλiai/wi ÷ Σλi/wi。</td></tr>
+    <tr><td>法向插值后要做什么？</td><td>归一化。三个单位向量线性混合后长度不再是 1，不归一化会让光照偏暗。</td></tr>
+    <tr><td>法向怎么从模型空间变到世界空间？</td><td>乘模型矩阵的逆转置（再归一化）；只有纯旋转时才等于乘原矩阵。</td></tr>
+    <tr><td>颜色怎么进入公式？</td><td>RGB 三个通道各算一遍；镜面高光常用光源颜色而不是材质漫反射颜色；光强是线性值，显示前做 gamma 编码。</td></tr>
+  </tbody>
+</table>
+
+<h2>8.13 英文课堂 · Vocabulary</h2>
+
+<table class="vocab">
+  <thead><tr><th>English</th><th>中文</th><th>一句话</th></tr></thead>
+  <tbody>
+    <tr><td>lighting</td><td>光照</td><td>Computing the brightness of a point from light sources, normal and material.</td></tr>
+    <tr><td>shading</td><td>明暗处理 / 着色</td><td>Assigning shades of colour to pixels inside each polygon.</td></tr>
+    <tr><td>ambient light</td><td>环境光</td><td>Uniform light from all directions; approximates indirect illumination; no position dependence.</td></tr>
+    <tr><td>directional light</td><td>平行光</td><td>Parallel rays, no attenuation with distance (the sun).</td></tr>
+    <tr><td>point light</td><td>点光源</td><td>Emits equally in all directions; intensity falls off as 1/d².</td></tr>
+    <tr><td>spotlight</td><td>聚光灯</td><td>Directed along a main axis with a cut-off angle; zero outside the cone.</td></tr>
+    <tr><td>cut-off angle</td><td>截止角</td><td>Angle beyond which a spotlight contributes nothing.</td></tr>
+    <tr><td>reflectance</td><td>反射率</td><td>Ratio of reflected intensity to incident intensity.</td></tr>
+    <tr><td>diffuse reflection</td><td>漫反射</td><td>Lambertian: kd·max(0, n·l)·I; independent of the view direction.</td></tr>
+    <tr><td>Lambert's cosine law</td><td>朗伯余弦定律</td><td>Reflected energy per unit area falls off as cos θ of the incidence angle.</td></tr>
+    <tr><td>specular reflection</td><td>镜面反射</td><td>Highlight: ks·(v·r)^ns·I; sharp where v aligns with the reflected ray r.</td></tr>
+    <tr><td>shininess / specular exponent</td><td>高光指数</td><td>ns: larger means a narrower, sharper highlight.</td></tr>
+    <tr><td>reflection vector</td><td>反射方向</td><td>r = 2(n·l)n − l, the mirror image of l about n.</td></tr>
+    <tr><td>Phong reflection model</td><td>Phong 反射模型</td><td>Ambient + diffuse + specular, summed over lights.</td></tr>
+    <tr><td>Blinn-Phong</td><td>Blinn-Phong 模型</td><td>Replaces v·r by n·h with h = (l+v)/|l+v|; cheaper, softer highlight.</td></tr>
+    <tr><td>halfway vector</td><td>半程向量</td><td>h: unit bisector of l and v; n·h = cos(α/2) when v·r = cos α.</td></tr>
+    <tr><td>flat shading</td><td>平面着色 / 恒值着色</td><td>One lighting evaluation per face, constant across the polygon.</td></tr>
+    <tr><td>Gouraud shading</td><td>光亮度插值明暗处理</td><td>Light per vertex, then interpolate intensity across the triangle.</td></tr>
+    <tr><td>Phong shading</td><td>法向插值明暗处理</td><td>Interpolate normals per pixel (then normalize) and shade per pixel.</td></tr>
+    <tr><td>Mach band effect</td><td>马赫带效应</td><td>Illusory bright/dark bands at intensity steps, caused by edge enhancement in human vision.</td></tr>
+    <tr><td>barycentric coordinates</td><td>重心坐标</td><td>λ0+λ1+λ2=1; affine interpolation weights inside a triangle.</td></tr>
+    <tr><td>perspective-correct interpolation</td><td>透视校正插值</td><td>Interpolate a/w and 1/w in screen space, then divide.</td></tr>
+    <tr><td>inverse-transpose</td><td>逆转置</td><td>The correct matrix for transforming normals when the model matrix has scaling.</td></tr>
+    <tr><td>smooth normals</td><td>平滑法向 / 顶点法向</td><td>Area-weighted average of adjacent face normals, used for Gouraud/Phong.</td></tr>
+    <tr><td>gamma correction</td><td>伽马校正</td><td>Encoding linear intensities for a display with gamma ≈ 2.2.</td></tr>
+    <tr><td>local illumination</td><td>局部光照</td><td>Ignores shadows and inter-object reflections; considers only direct light.</td></tr>
+  </tbody>
+</table>
+
+<h2>8.14 自测 · 18 题（点选项即判）</h2>
+
+<p>先自己算，再点选项。解析里给公式、数值和常见陷阱。</p>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q1</span> 法向 n=(0,1,0)，光方向 l=(0,0.6,0.8)（单位向量），k_d=0.6、I=1。漫反射亮度是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">0.36</button>
+    <button class="opt" data-correct="0">0.60</button>
+    <button class="opt" data-correct="0">0.80</button>
+    <button class="opt" data-correct="0">0.48</button>
+  
+</div>
+  <div class="fb">n·l = 0·0 + 1·0.6 + 0·0.8 = 0.6，漫反射 = k_d(n·l)I = 0.6 × 0.6 × 1 = <strong>0.36</strong>。别把它和 8.4.2 那里 l=(0.6,0.8,0) 的 0.48 混了：那里 n·l=0.8。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q2</span> 上题如果 l=(0,−0.6,0.8)，渲染器应该怎么处理？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">n·l=−0.6 为负，漫反射截断成 0（max(0,n·l)），该点只剩环境光</button>
+    <button class="opt" data-correct="0">取绝对值 0.36，背面也照亮</button>
+    <button class="opt" data-correct="0">平方后变正，得到 0.1296</button>
+    <button class="opt" data-correct="0">得到 −0.36，直接把负值写进颜色</button>
+  
+</div>
+  <div class="fb">n·l = −0.6 &lt; 0，说明光在表面背面。必须 <code>max(0, n·l)</code> 截断成 0，否则背光面会莫名发亮（鬼影）。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q3</span> 点光源距表面 3 m，I=1、k_d=0.8、n·l=0.5。漫反射亮度是？把距离改成 6 m 后呢？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">3 m: 0.4000；6 m: 0.2000</button>
+    <button class="opt" data-correct="0">3 m: 0.1333；6 m: 0.0667</button>
+    <button class="opt" data-correct="1">3 m: 0.0444；6 m: 0.0111（距离翻倍，亮度变 1/4）</button>
+    <button class="opt" data-correct="0">3 m: 0.0444；6 m: 0.0056</button>
+  
+</div>
+  <div class="fb">k_d(n·l)I/d² = 0.8 × 0.5 × 1/9 = <strong>0.0444</strong>；d=6 时 1/36 → <strong>0.0111</strong>。正好四分之一，这就是平方反比。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q4</span> n_s=30、v·r=0.9。镜面项 (v·r)^n_s 约是多少？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">0.0424</button>
+    <button class="opt" data-correct="0">0.0003</button>
+    <button class="opt" data-correct="0">0.2700</button>
+    <button class="opt" data-correct="0">0.9000</button>
+  
+</div>
+  <div class="fb">α = arccos 0.9 ≈ 25.8°，0.9<sup>30</sup> = e<sup>30·ln0.9</sup> = e<sup>−3.161</sup> ≈ <strong>0.0424</strong>。同一偏角下 Blinn 用 n·h = cos(α/2) ≈ 0.9747、指数 120，得 0.0461，只差 9%——这正是 n_b≈4n_s 的意思。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q5</span> 已知 n=(0,1,0)、l=(0.6,0.8,0)。反射方向 r 是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">(0.6, −0.8, 0)</button>
+    <button class="opt" data-correct="0">(−0.6, −0.8, 0)</button>
+    <button class="opt" data-correct="0">(0.6, 0.8, 0)</button>
+    <button class="opt" data-correct="1">(−0.6, 0.8, 0)</button>
+  
+</div>
+  <div class="fb">r = 2(n·l)n − l = 2×0.8×(0,1,0) − (0.6,0.8,0) = <strong>(−0.6, 0.8, 0)</strong>。水平分量翻向，竖直分量不变。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q6</span> 顶点亮度 0.2、0.8、0.8；某像素屏幕重心坐标 (0.5, 0.25, 0.25)。Gouraud 下它的亮度是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">0.50</button>
+    <button class="opt" data-correct="0">0.80</button>
+    <button class="opt" data-correct="0">0.20</button>
+    <button class="opt" data-correct="0">0.60</button>
+  
+</div>
+  <div class="fb">0.5×0.2 + 0.25×0.8 + 0.25×0.8 = 0.1 + 0.2 + 0.2 = <strong>0.5</strong>。λ 和为 1，所以这是按比例混合。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q7</span> 为什么 Gouraud 在低模球上看不到高光，而 Phong 能看到？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">Gouraud 的采样点太少，分辨率不够</button>
+    <button class="opt" data-correct="0">Phong 用了更高的光源强度</button>
+    <button class="opt" data-correct="1">高光取决于每个像素自己的法向；Gouraud 只在顶点把光照算完，顶点之间的高光信息根本没进那三个数，插值插不出来</button>
+    <button class="opt" data-correct="0">Gouraud 不支持镜面反射项</button>
+  
+</div>
+  <div class="fb">关键在「信息在哪」：两个顶点的高光项都接近 0 时，插出来还是 0。Phong 插的是法向，像素拿回自己的法向再算一次光照，才能算出中间那个亮斑。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q8</span> 屏幕重心 λ=(0.5,0.25,0.25)、w=(1,2,4)、属性 a=(1,2,3)。直接插值与透视校正分别是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">1.7500 和 0.9375</button>
+    <button class="opt" data-correct="0">1.7500 和 1.7500（一样）</button>
+    <button class="opt" data-correct="0">1.3636 和 1.7500，差约 28.3%</button>
+    <button class="opt" data-correct="1">1.7500 和 1.3636，差约 28.3%</button>
+  
+</div>
+  <div class="fb">直接插 = 0.5×1+0.25×2+0.25×3 = 1.7500；透视校正分子 0.9375 ÷ 分母 0.6875 = <strong>1.3636</strong>。0.9375 只是分子，不是结果——这是常见错项。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q9</span> 判定：正交投影下也需要透视校正插值。</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">错。正交投影 w≡1，公式退化成普通线性插值，不需要校正</button>
+    <button class="opt" data-correct="0">对，所有投影都需要</button>
+    <button class="opt" data-correct="0">错，因为正交投影根本不需要插值</button>
+    <button class="opt" data-correct="0">对，但只对纹理坐标需要</button>
+  
+</div>
+  <div class="fb">校正公式里 w 全相等时，分子分母同乘同一个 w，结果就是普通插值。需要校正的只有透视投影（w 随深度变化）。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q10</span> 球背光面纯黑、塑料球有小白点、灯离远一点就整体变暗。这三件事分别由谁负责？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">k_d 太小 → 纯黑；k_a → 小白点；平行光 → 变暗</button>
+    <button class="opt" data-correct="0">都是光源类型决定的</button>
+    <button class="opt" data-correct="1">k_a 太小 → 背光纯黑；镜面项（k_s&gt;0 且 n_s 较大）→ 小白点；点光源 1/d² 衰减 → 变暗</button>
+    <button class="opt" data-correct="0">都是材质颜色决定的，与光源无关</button>
+  
+</div>
+  <div class="fb">背光面的兜底亮度就是环境项 k_a·I_a；小白点是镜面反射；距离变暗只发生在点光/聚光（1/d²），平行光不会。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q11</span> 抄 Blinn-Phong 时，把 Phong 的 n_s=30 直接当成 Blinn 的指数塞进 (n·h) 那一项，会发生什么？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">高光变得很宽、糊成一片——同一个指数下 n·h=cos(α/2) 衰减得比 cos α 慢，高光被拉宽；要收窄回原来，指数得放大 4–5 倍</button>
+    <button class="opt" data-correct="0">高光窄得只剩一两个像素，因为指数 30 太大了</button>
+    <button class="opt" data-correct="0">高光位置会跑到背面去</button>
+    <button class="opt" data-correct="0">没有影响，两个指数本来就一样</button>
+  </div>
+  <div class="fb">n·h = cos(α/2) 的角度只有 Phong 里 α 的一半，衰减慢得多：同一个指数 30 下，偏 10° 时 Phong 已掉到 0.632，Blinn 还有 0.892；偏 30° 时 Phong 只剩 0.013，Blinn 还有 0.353。所以直接拿 n_s 当 Blinn 的指数，高光会<strong>变宽、糊成一片</strong>。想让它和原 Phong 一样窄，要把指数放大到 n_b ≈ 4n_s（30→120 左右）。反过来，把 Blinn 的 120 填进 Phong 才会窄得只剩一两个像素。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q12</span> 点光源强度恒定，只把距离从 1 m 拉到 10 m，漫反射亮度大约变成原来的？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">不变</button>
+    <button class="opt" data-correct="1">1/100</button>
+    <button class="opt" data-correct="0">1/20</button>
+    <button class="opt" data-correct="0">1/10</button>
+  
+</div>
+  <div class="fb">1/d²：1 m 时 1.0000，10 m 时 0.0100，正是 100 倍。注意 n·l 会随距离略变，但主因是平方反比。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q13</span> 下列哪种情况必须用逆转置矩阵变换法向？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">只有平移</button>
+    <button class="opt" data-correct="0">只有旋转和平移</button>
+    <button class="opt" data-correct="1">模型矩阵里有非均匀缩放（比如把球压成椭球）</button>
+    <button class="opt" data-correct="0">任何时候都不需要，法向和顶点一样乘 M 就行</button>
+  
+</div>
+  <div class="fb">非均匀缩放会把「垂直于表面」的关系破坏，顶点乘 M、法向必须乘 (M⁻¹)ᵀ。纯旋转时 M⁻ᵀ = M，所以看上去一样。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q14</span> Phong shading 里插值出的法向必须归一化，最主要的原因是？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">不归一化会导致除以零</button>
+    <button class="opt" data-correct="1">三个单位向量线性混合后长度一般小于 1，不归一化点积会小于真实余弦，光照偏暗</button>
+    <button class="opt" data-correct="0">归一化只是为了好看，对亮度没有影响</button>
+    <button class="opt" data-correct="0">不归一化会让法向指反</button>
+  
+</div>
+  <div class="fb">例如相差 60° 的两个单位法向等权平均，长度只有 cos30°≈0.866，点积跟着缩水。插值后 normalize 是硬性要求。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q15</span> flat shading 的「台阶感」比实际色差看起来更明显，是因为？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">显卡量化误差放大了色差</button>
+    <button class="opt" data-correct="0">因为 flat shading 只支持环境光</button>
+    <button class="opt" data-correct="1">马赫带效应：视觉系统会增强边缘对比，在色阶交界处「看到」并不存在的亮/暗条纹</button>
+    <button class="opt" data-correct="0">flat shading 的计算公式本身有误差</button>
+  
+</div>
+  <div class="fb">马赫带是生理现象，不是渲染错误。这也解释了为什么低模看起来比实际几何更「棱」——眼睛替你加了码。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q16</span> 一个红球（材质 k_d≈(0.8,0.1,0.1)）在白色平行光下出现高光。按工程惯例，高光应该用什么颜色？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">绿色，因为要互补</button>
+    <button class="opt" data-correct="1">接近光源的白色——高光来自表面那层不被颜料染色的反光；若用材质漫反射色乘上去，会像红漆而不是塑料</button>
+    <button class="opt" data-correct="0">红色，因为物体是红的</button>
+    <button class="opt" data-correct="0">黑色，高光不参与颜色</button>
+  
+</div>
+  <div class="fb">这就是材质里单独存「高光颜色」的原因：塑料/漆面的高光是光的颜色，金属的高光才带金属自己的颜色。考试若只说 Phong 标量模型，按同一系数处理即可，但要能说出这个工程惯例。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q17</span> 为什么说「光照是局部的（local illumination）」？</p>
+  <div class="opts">
+    <button class="opt" data-correct="1">它只根据该点自己的法向、光源和材质算亮度，不考虑别的物体遮挡（阴影）或相互反射</button>
+    <button class="opt" data-correct="0">它只计算一个像素，不算整个三角形</button>
+    <button class="opt" data-correct="0">它只在相机附近有效，远处会失效</button>
+    <button class="opt" data-correct="0">它只能处理平行光</button>
+  
+</div>
+  <div class="fb">Phong/Blinn 都是局部模型：阴影、环境遮蔽、color bleeding 这些全局效果它一概不知道。要这些得靠 shadow map（第 9 课）、环境光遮蔽或光线追踪（第 10 课）。</div>
+</div>
+
+<div class="quiz">
+  <p class="q"><span class="qid">Q18</span> 光照全程在「线性空间」算完后，直接乘 255 写进帧缓冲，画面会怎样？</p>
+  <div class="opts">
+    <button class="opt" data-correct="0">只有高光会出错，漫反射不受影响</button>
+    <button class="opt" data-correct="0">完全正确，不需要额外处理</button>
+    <button class="opt" data-correct="1">整体偏暗：显示器会把字节值按 gamma≈2.2 再压一次，0.48 写 122 实际只发出约 0.20 的光</button>
+    <button class="opt" data-correct="0">整体偏亮，因为显示器会提亮</button>
+  
+</div>
+  <div class="fb">正确流程：线性空间算光照 → 乘 255 前先做 gamma 编码（约 1/2.2，或 sRGB 曲线）→ 写缓冲；读纹理时反向解码回线性。本课为与笔记数字一致，仍以 0.48×255≈122 描述线性亮度。</div>
+</div>
+
+<a class="next-card" href="0009-texturing.html">
+  <span class="label">下一课 · 第 9 课</span>
+  <strong>纹理与阴影：给表面贴图，给光算遮挡</strong>
+  <p style="margin:8px 0 0;color:var(--ink-2);font-size:15px">纹理坐标与纹素、双线性与 mipmap、shadow map 两遍渲染与 PCF，以及阴影体。</p>
+</a>
+
+<p class="footer-note">有任何一点没落地——比如「为什么 r = 2(n·l)n − l」「Gouraud 丢高光到底是丢了哪一步的信息」「gamma 为什么会影响明暗」——直接在对话里问我。下一课见。</p>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/matrix.js"></script>
+<script src="../assets/lighting-demo.js"></script>
+</body>
+</html>
